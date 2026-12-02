@@ -1,12 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   parseMonthKey,
   toMonthKey,
   type MonthKey,
 } from "@/lib/utils/budget-month";
+import { getScheduledCutoff } from "@/lib/utils/scheduled";
 
 /**
  * `useState` that persists its value to `localStorage`, read back on next
@@ -140,4 +147,57 @@ export const useBudgetMonth = (): [MonthKey, (month: MonthKey) => void] => {
   );
 
   return [month, setMonth];
+};
+
+const INCLUDE_SCHEDULED_KEY = "includeScheduled";
+const includeScheduledListeners = new Set<() => void>();
+// Holds the choice for this page load when storage is blocked (private mode).
+let includeScheduledFallback = false;
+
+const readIncludeScheduled = (): boolean => {
+  try {
+    return window.localStorage.getItem(INCLUDE_SCHEDULED_KEY) === "true";
+  } catch {
+    return includeScheduledFallback;
+  }
+};
+
+const subscribeIncludeScheduled = (onChange: () => void) => {
+  includeScheduledListeners.add(onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    includeScheduledListeners.delete(onChange);
+    window.removeEventListener("storage", onChange);
+  };
+};
+
+/**
+ * Whether future-dated (scheduled) transactions count toward totals. One
+ * per-device switch shared by every page; off by default.
+ */
+export const useIncludeScheduled = (): [boolean, (next: boolean) => void] => {
+  const includeScheduled = useSyncExternalStore(
+    subscribeIncludeScheduled,
+    readIncludeScheduled,
+    () => false,
+  );
+  const setIncludeScheduled = useCallback((next: boolean) => {
+    includeScheduledFallback = next;
+    try {
+      window.localStorage.setItem(INCLUDE_SCHEDULED_KEY, String(next));
+    } catch {
+      // Storage blocked: readIncludeScheduled falls back to the in-memory value.
+    }
+    includeScheduledListeners.forEach((listener) => listener());
+  }, []);
+  return [includeScheduled, setIncludeScheduled];
+};
+
+/** The scheduled cutoff while scheduled rows are excluded, `null` while included. */
+export const useScheduledCutoff = (): Date | null => {
+  const [includeScheduled] = useIncludeScheduled();
+  const cutoffIso = includeScheduled
+    ? null
+    : getScheduledCutoff().toISOString();
+  return useMemo(() => (cutoffIso ? new Date(cutoffIso) : null), [cutoffIso]);
 };

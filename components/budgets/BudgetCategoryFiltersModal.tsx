@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CategoryType } from "@prisma/client";
 import Button from "@/components/Button";
+import FilterChip from "@/components/FilterChip";
 import Modal from "@/components/Modal";
 
 export type BudgetCategoryStatusFilter =
@@ -68,31 +69,6 @@ const SORT_OPTIONS: Array<{ value: BudgetCategorySortOption; label: string }> =
     { value: "remaining", label: "Remaining" },
     { value: "allocated", label: "Allocated amount" },
   ];
-
-function FilterChip({
-  isActive,
-  onClick,
-  children,
-}: {
-  isActive: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={isActive}
-      className={`tap-target rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors duration-200 ${
-        isActive
-          ? "bg-secondary text-secondary-foreground"
-          : "bg-surface-muted text-gray-600 hover:bg-gray-200"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
 
 export default function BudgetCategoryFiltersModal({
   isOpen,

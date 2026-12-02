@@ -27,6 +27,7 @@ import {
 import { useDeleteBudget } from "@/lib/data-hooks/budgets/useBudgets";
 import type { BudgetWithRelations } from "@/lib/types/budget";
 import PageHeader from "@/components/PageHeader";
+import ScheduledToggle from "@/components/ScheduledToggle";
 import { usePageLoading } from "@/components/ConditionalLayout";
 import CreateBudgetModal from "@/components/budgets/CreateBudgetModal";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
@@ -299,6 +300,9 @@ const BudgetsPageContent = () => {
 
       <div className="lg:flex-1 lg:overflow-y-auto">
         <div className="mx-auto w-full px-4 py-4 sm:px-6 lg:px-8">
+          <div className="mb-2 flex justify-end">
+            <ScheduledToggle />
+          </div>
           <div className="mb-3">
             {continuousBudget ? (
               <button

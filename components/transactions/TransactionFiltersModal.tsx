@@ -1,10 +1,15 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { type CategoryType } from "@prisma/client";
+import { type CategoryType, type TransactionType } from "@prisma/client";
 import Button from "@/components/Button";
 import DateInput from "@/components/DateInput";
+import FilterChip from "@/components/FilterChip";
 import Modal from "@/components/Modal";
+import {
+  TRANSACTION_TYPE_OPTIONS,
+  toggleTransactionType,
+} from "@/lib/utils/transactions";
 
 export type TransactionSortBy = "date" | "amount" | "name";
 export type TransactionSortOrder = "asc" | "desc";
@@ -23,6 +28,7 @@ export interface TransactionFilterValues {
   sortOrder: TransactionSortOrder;
   selectedCategory: string;
   selectedCard: string;
+  transactionTypes: TransactionType[];
   /** Global transactions page only. */
   pageSize?: number;
   /** Global transactions page only. */
@@ -124,6 +130,34 @@ const TransactionFiltersModal = ({
       }
     >
       <div className="space-y-4">
+        <div role="group" aria-labelledby={`${fieldId}-types`}>
+          <p
+            id={`${fieldId}-types`}
+            className="mb-2 text-xs font-medium text-gray-500"
+          >
+            Show
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {TRANSACTION_TYPE_OPTIONS.map((option) => (
+              <FilterChip
+                key={option.value}
+                isActive={draft.transactionTypes.includes(option.value)}
+                onClick={() =>
+                  setDraft((d) => ({
+                    ...d,
+                    transactionTypes: toggleTransactionType(
+                      d.transactionTypes,
+                      option.value,
+                    ),
+                  }))
+                }
+              >
+                {option.label}
+              </FilterChip>
+            ))}
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label

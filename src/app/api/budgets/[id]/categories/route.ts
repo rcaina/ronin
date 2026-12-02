@@ -5,6 +5,7 @@ import { type User } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 import { createBudgetCategorySchema } from "@/lib/api-schemas/budget-categories";
 import { ensureBudgetOwnership, validateBudgetId } from "@/lib/utils/auth";
+import { parseScheduledBefore } from "@/lib/utils/scheduled";
 import {
   createBudgetCategory,
   getBudgetCategories,
@@ -35,6 +36,7 @@ export const GET = withUser({
         budgetId,
         searchQuery,
         searchParams.get("month"),
+        parseScheduledBefore(searchParams.get("scheduledBefore")),
       );
       return NextResponse.json(budgetCategories, { status: 200 });
     },

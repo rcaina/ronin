@@ -37,6 +37,7 @@ import {
   Upload,
 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
+import ScheduledToggle from "@/components/ScheduledToggle";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import SwipeableRow from "@/components/SwipeableRow";
 import DescriptionTooltip from "@/components/DescriptionTooltip";
@@ -66,14 +67,20 @@ import {
   formatDateUTC,
 } from "@/lib/utils";
 import {
+  ALL_TRANSACTION_TYPES,
+  isEveryTransactionType,
   matchesTransactionFilters,
+  parseTransactionTypesParam,
   SPLIT_BADGE_CLASSES,
   getSplitBadgeLabel,
   RECURRING_BADGE_CLASSES,
 } from "@/lib/utils/transactions";
+import { useScheduledCutoff } from "@/lib/utils/hooks";
+import { isScheduled } from "@/lib/utils/scheduled";
+import ScheduledBadge from "@/components/transactions/ScheduledBadge";
 
 // URL param scheme (only non-default values are written to the URL):
-// q=search, category, budget, card, start, end, sort, order, page, size
+// q=search, category, budget, card, start, end, kinds, sort, order, page, size
 const SORT_VALUES: readonly TransactionSortBy[] = ["date", "amount", "name"];
 const ORDER_VALUES: readonly TransactionSortOrder[] = ["asc", "desc"];
 const DATE_PARAM_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -144,6 +151,10 @@ const TransactionsPageContent = () => {
   const [endDate, setEndDate] = useState<string>(() =>
     parseDateParam(searchParams.get("end")),
   );
+  const [transactionTypes, setTransactionTypes] = useState(() =>
+    parseTransactionTypesParam(searchParams.get("kinds")),
+  );
+  const scheduledCutoff = useScheduledCutoff();
   const [sortBy, setSortBy] = useState<TransactionSortBy>(() =>
     parseSortByParam(searchParams.get("sort")),
   );
@@ -227,6 +238,8 @@ const TransactionsPageContent = () => {
     if (selectedCard !== "all") params.set("card", selectedCard);
     if (startDate) params.set("start", startDate);
     if (endDate) params.set("end", endDate);
+    if (!isEveryTransactionType(transactionTypes))
+      params.set("kinds", transactionTypes.join(","));
     if (sortBy !== "date") params.set("sort", sortBy);
     if (sortOrder !== "desc") params.set("order", sortOrder);
     if (currentPage !== 1) params.set("page", String(currentPage));
@@ -242,6 +255,7 @@ const TransactionsPageContent = () => {
     selectedCard,
     startDate,
     endDate,
+    transactionTypes,
     sortBy,
     sortOrder,
     currentPage,
@@ -259,17 +273,22 @@ const TransactionsPageContent = () => {
         selectedCard,
         startDate,
         endDate,
+        transactionTypes,
       }),
     );
+    // Rows always list scheduled transactions; money leaves them out unless included.
+    const countedTransactions = scheduledCutoff
+      ? filteredTransactions.filter((t) => !isScheduled(t, scheduledCutoff))
+      : filteredTransactions;
 
     const totalTransactions = filteredTransactions.length;
-    const totalAmount = sumTransactionSpending(filteredTransactions);
-    const purchaseCount = filteredTransactions.filter(
+    const totalAmount = sumTransactionSpending(countedTransactions);
+    const purchaseCount = countedTransactions.filter(
       (t) => getTransactionSpending(t) > 0,
     ).length;
     const averageAmount = purchaseCount > 0 ? totalAmount / purchaseCount : 0;
     const thisMonthWindow = getMonthWindow(toMonthKey(new Date()));
-    const thisMonthTransactions = filteredTransactions.filter((t) =>
+    const thisMonthTransactions = countedTransactions.filter((t) =>
       isWithinWindow(t, thisMonthWindow),
     );
     const thisMonthAmount = sumTransactionSpending(thisMonthTransactions);
@@ -289,6 +308,8 @@ const TransactionsPageContent = () => {
     selectedCard,
     startDate,
     endDate,
+    transactionTypes,
+    scheduledCutoff,
   ]);
 
   // Filter and sort transactions
@@ -301,6 +322,7 @@ const TransactionsPageContent = () => {
         selectedCard,
         startDate,
         endDate,
+        transactionTypes,
       }),
     );
 
@@ -333,6 +355,7 @@ const TransactionsPageContent = () => {
     selectedCard,
     startDate,
     endDate,
+    transactionTypes,
     sortBy,
     sortOrder,
   ]);
@@ -545,6 +568,7 @@ const TransactionsPageContent = () => {
     setSelectedCard("all");
     setStartDate("");
     setEndDate("");
+    setTransactionTypes(ALL_TRANSACTION_TYPES);
     setSortBy("date");
     setSortOrder("desc");
     setPageSize(20);
@@ -588,7 +612,8 @@ const TransactionsPageContent = () => {
     selectedBudget !== "all" ||
     selectedCard !== "all" ||
     startDate ||
-    endDate;
+    endDate ||
+    !isEveryTransactionType(transactionTypes);
 
   // Count non-search filters for the mobile filter icon badge
   const activeModalFilterCount = [
@@ -597,6 +622,7 @@ const TransactionsPageContent = () => {
     selectedCard !== "all",
     !!startDate,
     !!endDate,
+    !isEveryTransactionType(transactionTypes),
     sortBy !== "date" || sortOrder !== "desc",
   ].filter(Boolean).length;
 
@@ -607,6 +633,7 @@ const TransactionsPageContent = () => {
     sortOrder,
     selectedCategory,
     selectedCard,
+    transactionTypes,
     pageSize,
     selectedBudget,
   };
@@ -618,6 +645,7 @@ const TransactionsPageContent = () => {
     sortOrder: "desc",
     selectedCategory: "all",
     selectedCard: "all",
+    transactionTypes: ALL_TRANSACTION_TYPES,
     pageSize: 20,
     selectedBudget: "all",
   };
@@ -630,6 +658,7 @@ const TransactionsPageContent = () => {
     setSortOrder(values.sortOrder);
     setSelectedCategory(values.selectedCategory);
     setSelectedCard(values.selectedCard);
+    setTransactionTypes(values.transactionTypes);
     if (values.pageSize !== undefined) setPageSize(values.pageSize);
     if (values.selectedBudget !== undefined)
       setSelectedBudget(values.selectedBudget);
@@ -695,6 +724,9 @@ const TransactionsPageContent = () => {
       <div className="pt-4 lg:flex-1 lg:overflow-hidden lg:pt-0">
         <div className="lg:h-full lg:overflow-y-auto">
           <div className="mx-auto w-full px-4 py-4 pb-28 sm:px-6 sm:py-6 sm:pb-28 lg:px-8 lg:py-4 lg:pb-8">
+            <div className="mb-2 flex justify-end">
+              <ScheduledToggle />
+            </div>
             {/* Overview Stats */}
             <MetricStrip className="mb-4 sm:mb-6">
               <Metric
@@ -988,6 +1020,7 @@ const TransactionsPageContent = () => {
                                   {!transaction.occurredAt && (
                                     <MissingDateWarning />
                                   )}
+                                  <ScheduledBadge transaction={transaction} />
                                 </span>
                                 {transaction.Budget && (
                                   <>

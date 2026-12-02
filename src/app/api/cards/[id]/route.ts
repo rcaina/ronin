@@ -10,6 +10,7 @@ import {
   ensureCardUserOwnership,
   validateCardId,
 } from "@/lib/utils/auth";
+import { parseScheduledBefore } from "@/lib/utils/scheduled";
 
 export const GET = withUser({
   GET: withUserErrorHandling(
@@ -32,6 +33,7 @@ export const GET = withUser({
           user.accountId,
           excludeCardPayments,
           req.nextUrl.searchParams.get("month"),
+          parseScheduledBefore(req.nextUrl.searchParams.get("scheduledBefore")),
         );
 
         return NextResponse.json(card, { status: 200 });

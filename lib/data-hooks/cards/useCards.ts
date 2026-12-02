@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
+import { useScheduledCutoff } from "@/lib/utils/hooks";
 import {
   getCards,
   getCard,
@@ -24,10 +25,12 @@ import type { TransactionWithRelations } from "@/lib/types/transaction";
 
 export const useCards = (excludeCardPayments?: boolean, budgetId?: string) => {
   const { data: session } = useSession();
+  const scheduledBefore = useScheduledCutoff()?.toISOString();
 
   const query = useQuery<ApiCard[]>({
-    queryKey: ["cards", excludeCardPayments, budgetId],
-    queryFn: () => getCards(excludeCardPayments, budgetId),
+    queryKey: ["cards", excludeCardPayments, budgetId, scheduledBefore],
+    queryFn: () =>
+      getCards(excludeCardPayments, budgetId, undefined, scheduledBefore),
     placeholderData: keepPreviousData,
     enabled: !!session,
     staleTime: 2 * 60 * 1000, // 2 minutes
@@ -40,10 +43,11 @@ export const useCards = (excludeCardPayments?: boolean, budgetId?: string) => {
 // amountSpent rolled up across every budget card linked to it.
 export const useGeneralCards = () => {
   const { data: session } = useSession();
+  const scheduledBefore = useScheduledCutoff()?.toISOString();
 
   const query = useQuery<ApiCard[]>({
-    queryKey: ["cards", "general"],
-    queryFn: () => getCards(undefined, undefined, true),
+    queryKey: ["cards", "general", scheduledBefore],
+    queryFn: () => getCards(undefined, undefined, true, scheduledBefore),
     placeholderData: keepPreviousData,
     enabled: !!session,
     staleTime: 2 * 60 * 1000, // 2 minutes
@@ -130,10 +134,11 @@ export const useCard = (
   month?: string,
 ) => {
   const { data: session } = useSession();
+  const scheduledBefore = useScheduledCutoff()?.toISOString();
 
   const query = useQuery<ApiCard>({
-    queryKey: ["cards", id, excludeCardPayments, month],
-    queryFn: () => getCard(id, excludeCardPayments, month),
+    queryKey: ["cards", id, excludeCardPayments, month, scheduledBefore],
+    queryFn: () => getCard(id, excludeCardPayments, month, scheduledBefore),
     placeholderData: keepPreviousData,
     enabled: !!session && !!id,
     staleTime: 2 * 60 * 1000, // 2 minutes

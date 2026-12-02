@@ -12,6 +12,7 @@ import type {
   ImportBudgetCategoriesData,
 } from "@/lib/types/budget";
 import { parseErrorResponse } from "@/lib/data-hooks/services/http";
+import { useScheduledCutoff } from "@/lib/utils/hooks";
 import type {
   QuickFillPreview,
   QuickFillSource,
@@ -21,6 +22,7 @@ const getBudgetCategories = async (
   budgetId: string,
   searchQuery?: string,
   month?: string,
+  scheduledBefore?: string,
 ): Promise<BudgetCategoryWithCategory[]> => {
   const url = new URL(
     `/api/budgets/${budgetId}/categories`,
@@ -30,6 +32,7 @@ const getBudgetCategories = async (
     url.searchParams.set("search", searchQuery.trim());
   }
   if (month) url.searchParams.set("month", month);
+  if (scheduledBefore) url.searchParams.set("scheduledBefore", scheduledBefore);
 
   const response = await fetch(url.toString());
   if (!response.ok) {
@@ -46,10 +49,18 @@ export const useBudgetCategories = (
   month?: string,
 ) => {
   const { data: session } = useSession();
+  const scheduledBefore = useScheduledCutoff()?.toISOString();
 
   const query = useQuery<BudgetCategoryWithCategory[]>({
-    queryKey: ["budgetCategories", budgetId, searchQuery, month],
-    queryFn: () => getBudgetCategories(budgetId, searchQuery, month),
+    queryKey: [
+      "budgetCategories",
+      budgetId,
+      searchQuery,
+      month,
+      scheduledBefore,
+    ],
+    queryFn: () =>
+      getBudgetCategories(budgetId, searchQuery, month, scheduledBefore),
     placeholderData: keepPreviousData,
     enabled: !!session && !!budgetId,
     staleTime: 2 * 60 * 1000,

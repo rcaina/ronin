@@ -21,7 +21,7 @@ interface BudgetNavItem {
 export default function BudgetPageNavigation({
   trailing,
 }: {
-  /** The month switcher: at the right end of the desktop row, above the tabs on mobile. */
+  /** The month switcher and scheduled toggle: at the right end of the desktop row, above the tabs on mobile. */
   trailing?: React.ReactNode;
 }) {
   const params = useParams();
