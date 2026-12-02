@@ -27,6 +27,7 @@ import {
   roundToCents,
 } from "@/lib/utils";
 import { getCategoryStatus, getTransactionDate } from "@/lib/utils/spending";
+import ScheduledBadge from "@/components/transactions/ScheduledBadge";
 
 interface BudgetCategoriesListViewProps {
   budgetId: string;
@@ -385,6 +386,9 @@ export default function BudgetCategoriesListView({
                                             {!transaction.occurredAt && (
                                               <MissingDateWarning />
                                             )}
+                                            <ScheduledBadge
+                                              transaction={transaction}
+                                            />
                                           </p>
                                         </div>
                                         <div className="ml-2 flex-shrink-0 text-right">

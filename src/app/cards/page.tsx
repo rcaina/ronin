@@ -6,6 +6,7 @@ import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { toast } from "react-hot-toast";
 import PageHeader from "@/components/PageHeader";
+import ScheduledToggle from "@/components/ScheduledToggle";
 import FeatureDisabledState from "@/components/FeatureDisabledState";
 import { useIsFeatureEnabled } from "@/lib/data-hooks/accounts/useFeatureSettings";
 import { default as CardComponent } from "@/components/cards/Card";
@@ -506,6 +507,9 @@ const CardsPage = () => {
                 : "pb-28 sm:pb-28 lg:pb-8"
             }`}
           >
+            <div className="mb-2 flex justify-end">
+              <ScheduledToggle />
+            </div>
             {/* Overview Stats */}
             <MetricStrip className="mb-4 sm:mb-6">
               <Metric

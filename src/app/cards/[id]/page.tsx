@@ -6,6 +6,8 @@ import { useParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { toast } from "react-hot-toast";
 import PageHeader from "@/components/PageHeader";
+import ScheduledBadge from "@/components/transactions/ScheduledBadge";
+import ScheduledToggle from "@/components/ScheduledToggle";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import AddCardForm from "@/components/cards/AddCardForm";
 import AddTransactionModal from "@/components/transactions/AddTransactionModal";
@@ -269,6 +271,9 @@ const CardDetailsPage = () => {
             )}
           </div>
 
+          <div className="mb-2 flex justify-end">
+            <ScheduledToggle />
+          </div>
           {/* Card Stats */}
           <MetricStrip className="mb-6">
             <Metric
@@ -411,8 +416,9 @@ const CardDetailsPage = () => {
                               {amountDisplay.prefix}
                               {formatCurrency(Math.abs(transaction.amount))}
                             </p>
-                            <p className="text-xs text-gray-500">
+                            <p className="inline-flex items-center gap-1 text-xs text-gray-500">
                               {formatDateUTC(getTransactionDate(transaction))}
+                              <ScheduledBadge transaction={transaction} />
                             </p>
                           </div>
                         </div>

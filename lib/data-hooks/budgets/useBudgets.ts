@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import {
   keepPreviousData,
   useQuery,
@@ -15,7 +16,9 @@ import {
   createBudgetFromScratchWithCards,
   getOrCreateContinuousBudget,
 } from "../services/budgets";
-import type { UpdateBudgetData } from "@/lib/types/budget";
+import type { BudgetWithRelations, UpdateBudgetData } from "@/lib/types/budget";
+import { useScheduledCutoff } from "@/lib/utils/hooks";
+import { withoutScheduled } from "@/lib/utils/scheduled";
 import type { BudgetStatus } from "@prisma/client";
 
 export const useBudgets = (
@@ -23,6 +26,17 @@ export const useBudgets = (
   excludeCardPayments?: boolean,
 ) => {
   const { data: session } = useSession();
+  const scheduledCutoff = useScheduledCutoff();
+  const select = useCallback(
+    (data: BudgetWithRelations[]) => {
+      // Ensure data is always an array, even if placeholderData or cached data is not
+      const budgets = Array.isArray(data) ? data : [];
+      return scheduledCutoff
+        ? budgets.map((budget) => withoutScheduled(budget, scheduledCutoff))
+        : budgets;
+    },
+    [scheduledCutoff],
+  );
 
   const query = useQuery({
     queryKey: ["budgets", status, excludeCardPayments],
@@ -30,10 +44,7 @@ export const useBudgets = (
     placeholderData: keepPreviousData,
     enabled: !!session,
     staleTime: 2 * 60 * 1000,
-    select: (data) => {
-      // Ensure data is always an array, even if placeholderData or cached data is not
-      return Array.isArray(data) ? data : [];
-    },
+    select,
   });
 
   return query;

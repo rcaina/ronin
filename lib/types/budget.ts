@@ -97,6 +97,8 @@ export interface CreateBudgetData {
     isPlanned: boolean;
     frequency: PeriodType;
   }>;
+  /** The user's calendar date ("YYYY-MM-DD"), used to date incomes added at creation. */
+  localDate?: string;
 }
 
 export interface CardToIncludeData {
@@ -125,6 +127,8 @@ export interface CreateBudgetWithCardsData {
     frequency: PeriodType;
   }>;
   cardsToInclude?: CardToIncludeData[];
+  /** The user's calendar date ("YYYY-MM-DD"), used to date incomes added at creation. */
+  localDate?: string;
 }
 
 export interface UpdateBudgetData {

@@ -99,9 +99,15 @@ const createBudgetBaseSchema = z.object({
     .optional(),
 });
 
-export const createBudgetSchema = createBudgetBaseSchema.superRefine(
-  budgetDateInvariantRefine,
-);
+export const createBudgetSchema = createBudgetBaseSchema
+  .extend({
+    // The user's calendar date, so incomes added at creation are dated today for them.
+    localDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid local date")
+      .optional(),
+  })
+  .superRefine(budgetDateInvariantRefine);
 
 const cardToIncludeSchema = z.object({
   name: z.string().min(1, "Card name is required"),
@@ -171,6 +177,11 @@ export const createBudgetWithCardsSchema = z
       .min(1, "At least one income is required")
       .optional(),
     cardsToInclude: z.array(cardToIncludeSchema).optional(),
+    // The user's calendar date, so incomes added at creation are dated today for them.
+    localDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid local date")
+      .optional(),
   })
   .superRefine(budgetDateInvariantRefine);
 

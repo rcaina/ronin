@@ -23,6 +23,7 @@ import {
   resolveMonthWindow,
 } from "../utils/budget-month";
 import { isWithinWindow } from "../utils/spending";
+import { notScheduledWhere, parseScheduledBefore } from "../utils/scheduled";
 
 export async function getCards(
   tx: PrismaClientTx,
@@ -32,6 +33,7 @@ export async function getCards(
   const excludeCardPayments = params.get("excludeCardPayments") === "true";
   const budgetId = params.get("budgetId");
   const general = params.get("general") === "true";
+  const scheduledBefore = parseScheduledBefore(params.get("scheduledBefore"));
 
   // Get all users in the same account
   const accountUsers = await tx.accountUser.findMany({
@@ -53,6 +55,7 @@ export async function getCards(
           not: TransactionType.CARD_PAYMENT,
         },
       }),
+      ...notScheduledWhere(scheduledBefore),
     },
     select: {
       amount: true,
@@ -128,6 +131,7 @@ export async function getCardById(
   accountId: string,
   excludeCardPayments = false,
   month?: string | null,
+  scheduledBefore: Date | null = null,
 ) {
   const transactionsFilter = {
     where: {
@@ -137,6 +141,7 @@ export async function getCardById(
           not: TransactionType.CARD_PAYMENT,
         },
       }),
+      ...notScheduledWhere(scheduledBefore),
     },
     select: {
       amount: true,

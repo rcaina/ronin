@@ -5,6 +5,7 @@ import MonthSwitcher from "@/components/budgets/MonthSwitcher";
 import { useBudgetMonth } from "@/lib/utils/hooks";
 import { toMonthKey } from "@/lib/utils/budget-month";
 import PageHeader from "@/components/PageHeader";
+import ScheduledToggle from "@/components/ScheduledToggle";
 import { useParams, usePathname } from "next/navigation";
 import { useBudget } from "@/lib/data-hooks/budgets/useBudget";
 import { useBackNavigation } from "@/lib/utils/navigation-history";
@@ -158,7 +159,20 @@ function LayoutContent({ children }: { children: React.ReactNode }) {
             />
           )}
 
-          <BudgetPageNavigation trailing={monthSwitcher} />
+          <BudgetPageNavigation
+            trailing={
+              <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+                {monthSwitcher && (
+                  <div className="w-full sm:w-auto">{monthSwitcher}</div>
+                )}
+                <ScheduledToggle className="lg:hidden" />
+              </div>
+            }
+          />
+          {/* The desktop tab row has no room left beside the month switcher. */}
+          <div className="hidden justify-end px-8 lg:flex">
+            <ScheduledToggle />
+          </div>
         </>
       )}
 

@@ -5,6 +5,7 @@ import { type User } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 import { ensureBudgetOwnership, validateBudgetId } from "@/lib/utils/auth";
 import { getBudgetCards } from "@/lib/api-services/budgets";
+import { parseScheduledBefore } from "@/lib/utils/scheduled";
 
 export const GET = withUser({
   GET: withUserErrorHandling(
@@ -25,6 +26,7 @@ export const GET = withUser({
         budgetId,
         excludeCardPayments,
         req.nextUrl.searchParams.get("month"),
+        parseScheduledBefore(req.nextUrl.searchParams.get("scheduledBefore")),
       );
 
       return NextResponse.json(budgetCards, { status: 200 });

@@ -26,6 +26,7 @@ import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import SwipeableRow from "@/components/SwipeableRow";
 import DescriptionTooltip from "@/components/DescriptionTooltip";
 import MissingDateWarning from "@/components/transactions/MissingDateWarning";
+import ScheduledBadge from "@/components/transactions/ScheduledBadge";
 import { useState, useEffect } from "react";
 import EditBudgetModal from "@/components/budgets/EditBudgetModal";
 import BudgetStrategyIndicator from "@/components/budgets/BudgetStrategyIndicator";
@@ -1167,6 +1168,7 @@ const BudgetDetailsPage = () => {
                               {!transaction.occurredAt && (
                                 <MissingDateWarning />
                               )}
+                              <ScheduledBadge transaction={transaction} />
                             </p>
                           </div>
                           <div className="flex items-center space-x-2 sm:space-x-3">

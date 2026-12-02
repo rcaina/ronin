@@ -61,6 +61,7 @@ import {
   isWithinWindow,
   type DateWindow,
 } from "../utils/spending";
+import { notScheduledWhere, toStoredDate } from "../utils/scheduled";
 
 const resolveBudgetMonthWindow = async (
   tx: PrismaClientTx,
@@ -361,7 +362,7 @@ export async function createBudget(
           userId: user.id,
           transactionType: TransactionType.INCOME,
           categoryId: null, // Income transactions don't have categories
-          occurredAt: new Date(),
+          occurredAt: toStoredDate(data.localDate),
         },
       });
     }
@@ -514,7 +515,7 @@ async function createBudgetWithCardsAndIncomes(
             userId: user.id,
             transactionType: TransactionType.INCOME,
             categoryId: null, // Income transactions don't have categories
-            occurredAt: new Date(),
+            occurredAt: toStoredDate(data.localDate),
           },
         });
       } catch {
@@ -833,6 +834,7 @@ export const getBudgetCategories = async (
   budgetId: string,
   searchQuery?: string,
   month?: string | null,
+  scheduledBefore: Date | null = null,
 ): Promise<BudgetCategories> => {
   const monthWindow = await resolveBudgetMonthWindow(tx, budgetId, month);
   const categories = await tx.category.findMany({
@@ -895,6 +897,7 @@ export const getBudgetCategories = async (
       transactions: {
         where: {
           deleted: null,
+          ...notScheduledWhere(scheduledBefore),
         },
         select: {
           id: true,
@@ -913,7 +916,10 @@ export const getBudgetCategories = async (
       // Split parents' share of this category's spend (see getBudgetById).
       transactionSplits: {
         where: {
-          transaction: { deleted: null },
+          transaction: {
+            deleted: null,
+            ...notScheduledWhere(scheduledBefore),
+          },
         },
         select: {
           amount: true,
@@ -1576,6 +1582,7 @@ export const getBudgetCards = async (
   budgetId: string,
   excludeCardPayments = false,
   month?: string | null,
+  scheduledBefore: Date | null = null,
 ): Promise<Card[]> => {
   const monthWindow = await resolveBudgetMonthWindow(tx, budgetId, month);
   const cards = await tx.card.findMany({
@@ -1600,6 +1607,7 @@ export const getBudgetCards = async (
               not: TransactionType.CARD_PAYMENT,
             },
           }),
+          ...notScheduledWhere(scheduledBefore),
         },
         select: {
           amount: true,

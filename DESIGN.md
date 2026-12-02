@@ -99,7 +99,7 @@ Rules:
   icons, `transition-colors duration-150 ease-brand`; the outer two pull 8px
   into the gutter (`-ml-2` / `-mr-2`) so both sides match.
 - Mobile chrome: the top header is frosted glass (`bg-surface-card/75
-  backdrop-blur-[18px] backdrop-saturate-[1.8]`) so content dissolves under it.
+backdrop-blur-[18px] backdrop-saturate-[1.8]`) so content dissolves under it.
   The bottom tab bar is flat `bg-surface-card` with a `border-t`; the active tab
   gets a 2px `bg-gray-900` top indicator, a semibold `text-gray-900` label and
   `aria-current="page"`; inactive tabs have a `gray-500` icon and a `gray-600` label.
@@ -211,7 +211,19 @@ shadow-lifted animate-scale-in`. `variant="drawer"` is a full-height left panel
 shadow-soft` translating via `translate-x-6` / `translate-x-1`. Disabled
   rows (e.g. non-admin viewers) drop to `opacity-50 cursor-not-allowed` and
   pair with a one-line helper explaining who can change it. Stack rows in a
-  `card-surface` with `divide-y divide-gray-200/70`.
+  `card-surface` with `divide-y divide-gray-200/70`. The switch visual is
+  `components/SwitchTrack.tsx`; never redraw it.
+- **Inline switch** (`components/ScheduledToggle.tsx`, "Include scheduled"): a
+  page-level view preference, not a setting. The whole label plus `SwitchTrack`
+  is one 44px `role="switch"` button, label first. It sits right-aligned on its
+  own row directly above the page's `MetricStrip`; on Overview it closes the
+  timeframe row (`ml-auto`); in a budget it shares the month switcher's row from
+  `sm` to `lg` (on phones it wraps to a right-aligned row under the full-width
+  switcher) and gets its own right-aligned row under the tabs from `lg`.
+- **Scheduled chip**: rows dated after today show `ScheduledBadge` (gray chip with
+  a calendar-clock icon) at the end of the date line, after `MissingDateWarning`.
+  Lists that always show scheduled rows (transactions, card detail) count them in
+  row totals but leave them out of money figures unless the inline switch is on.
 
 ## 8. Voice & content
 
