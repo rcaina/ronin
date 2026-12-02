@@ -21,6 +21,7 @@ import { CardPaymentModal } from "@/components/transactions/CardPaymentModal";
 import InlineTransactionEdit from "@/components/transactions/InlineTransactionEdit";
 import SwipeableRow from "@/components/SwipeableRow";
 import MissingDateWarning from "@/components/transactions/MissingDateWarning";
+import ScheduledBadge from "@/components/transactions/ScheduledBadge";
 import Modal from "@/components/Modal";
 import {
   useCard,
@@ -1033,6 +1034,7 @@ const CardDetailsPage = () => {
                                     {!transaction.occurredAt && (
                                       <MissingDateWarning />
                                     )}
+                                    <ScheduledBadge transaction={transaction} />
                                   </p>
                                 </div>
                               </div>

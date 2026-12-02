@@ -23,6 +23,7 @@ import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import SwipeableRow from "@/components/SwipeableRow";
 import DescriptionTooltip from "@/components/DescriptionTooltip";
 import MissingDateWarning from "@/components/transactions/MissingDateWarning";
+import ScheduledBadge from "@/components/transactions/ScheduledBadge";
 import { useBudgetHeader } from "../../../../../components/budgets/BudgetHeaderContext";
 import AddTransactionModal from "@/components/transactions/AddTransactionModal";
 import type { TransactionWithRelations } from "@/lib/types/transaction";
@@ -296,6 +297,7 @@ export default function IncomePage() {
                           <p className="mt-1 inline-flex items-center gap-1 text-xs text-gray-400">
                             {dateLabel}
                             {!transaction.occurredAt && <MissingDateWarning />}
+                            <ScheduledBadge transaction={transaction} />
                           </p>
                         </div>
 

@@ -59,6 +59,44 @@ export const getSplitBadgeLabel = (splitCount: number): string =>
  */
 export const RECURRING_BADGE_CLASSES = "bg-secondary-50 text-secondary-700";
 
+/** Transaction types in the order the type filter lists them. */
+export const TRANSACTION_TYPE_OPTIONS: Array<{
+  value: TransactionType;
+  label: string;
+}> = [
+  { value: TransactionType.REGULAR, label: "Purchases" },
+  { value: TransactionType.RETURN, label: "Returns" },
+  { value: TransactionType.INCOME, label: "Income" },
+  { value: TransactionType.CARD_PAYMENT, label: "Card payments" },
+];
+
+export const ALL_TRANSACTION_TYPES = TRANSACTION_TYPE_OPTIONS.map(
+  (option) => option.value,
+);
+
+/** Reads the comma-separated `kinds` URL param; every type when absent or invalid. */
+export const parseTransactionTypesParam = (
+  value: string | null,
+): TransactionType[] => {
+  const requested = new Set(value?.split(","));
+  const types = ALL_TRANSACTION_TYPES.filter((type) => requested.has(type));
+  return types.length > 0 ? types : ALL_TRANSACTION_TYPES;
+};
+
+/** Adds or removes `type`, never leaving the selection empty. */
+export const toggleTransactionType = (
+  types: TransactionType[],
+  type: TransactionType,
+): TransactionType[] => {
+  if (!types.includes(type)) {
+    return ALL_TRANSACTION_TYPES.filter((t) => t === type || types.includes(t));
+  }
+  return types.length > 1 ? types.filter((t) => t !== type) : types;
+};
+
+export const isEveryTransactionType = (types: TransactionType[]): boolean =>
+  types.length === ALL_TRANSACTION_TYPES.length;
+
 export interface TransactionFilters {
   /** Free-text search across name, description, category and amount. */
   searchTerm: string;
@@ -72,6 +110,8 @@ export interface TransactionFilters {
   startDate: string;
   /** ISO date string (inclusive upper bound) or "". */
   endDate: string;
+  /** Types to show; every type means no type filter. */
+  transactionTypes: TransactionType[];
 }
 
 /**
@@ -89,6 +129,7 @@ export const matchesTransactionFilters = (
     selectedCard,
     startDate,
     endDate,
+    transactionTypes,
   } = filters;
 
   const searchLower = searchTerm.toLowerCase();
@@ -160,6 +201,7 @@ export const matchesTransactionFilters = (
     !!matchesCategory &&
     matchesBudget &&
     matchesCard &&
-    matchesDateRange
+    matchesDateRange &&
+    transactionTypes.includes(transaction.transactionType)
   );
 };

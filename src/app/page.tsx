@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import PageHeader from "@/components/PageHeader";
+import ScheduledBadge from "@/components/transactions/ScheduledBadge";
+import ScheduledToggle from "@/components/ScheduledToggle";
 import ActionRow from "@/components/ActionRow";
 import { Metric, MetricStrip } from "@/components/MetricStrip";
 import Tabs from "@/components/Tabs";
@@ -309,7 +311,7 @@ export default function HomePage() {
         <div className="lg:h-full lg:overflow-y-auto">
           <div className="mx-auto w-full px-4 py-4 pb-28 sm:px-6 lg:px-8 lg:pb-8">
             {/* Time-frame selector */}
-            <div className="mb-4 flex items-center">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <Tabs
                 size="compact"
                 scroll
@@ -322,6 +324,7 @@ export default function HomePage() {
                 value={timeframe}
                 onChange={setTimeframe}
               />
+              <ScheduledToggle className="ml-auto" />
             </div>
 
             <MetricStrip className="mb-4">
@@ -667,6 +670,7 @@ export default function HomePage() {
                                   {!transaction.occurredAt && (
                                     <MissingDateWarning />
                                   )}
+                                  <ScheduledBadge transaction={transaction} />
                                 </span>
                               </p>
                             </div>

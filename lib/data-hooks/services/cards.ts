@@ -10,11 +10,13 @@ export const getCards = async (
   excludeCardPayments?: boolean,
   budgetId?: string,
   general?: boolean,
+  scheduledBefore?: string,
 ): Promise<Card[]> => {
   const params = new URLSearchParams();
   if (excludeCardPayments) params.append("excludeCardPayments", "true");
   if (budgetId) params.append("budgetId", budgetId);
   if (general) params.append("general", "true");
+  if (scheduledBefore) params.append("scheduledBefore", scheduledBefore);
 
   const url = params.toString()
     ? `/api/cards?${params.toString()}`
@@ -30,10 +32,12 @@ export const getCard = async (
   id: string,
   excludeCardPayments?: boolean,
   month?: string,
+  scheduledBefore?: string,
 ): Promise<Card> => {
   const params = new URLSearchParams();
   if (excludeCardPayments) params.append("excludeCardPayments", "true");
   if (month) params.append("month", month);
+  if (scheduledBefore) params.append("scheduledBefore", scheduledBefore);
   const response = await fetch(`/api/cards/${id}?${params.toString()}`);
   if (!response.ok) {
     throw new Error(`Failed to fetch card: ${response.statusText}`);

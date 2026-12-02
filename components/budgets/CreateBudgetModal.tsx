@@ -428,6 +428,7 @@ export default function CreateBudgetModal({
         // `incomes` is optional server-side but must be non-empty when present
         incomes: incomes.length > 0 ? incomes : undefined,
         cardsToInclude: cardsPayload,
+        localDate: formatDateForInput(new Date()),
       });
 
       if (created.failedCards.length > 0) {

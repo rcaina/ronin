@@ -44,7 +44,10 @@ import { Metric, MetricStrip } from "@/components/MetricStrip";
 import type { TransactionWithRelations } from "@/lib/types/transaction";
 import Button from "@/components/Button";
 import { useBudget } from "@/lib/data-hooks/budgets/useBudget";
-import { useBudgetMonth } from "@/lib/utils/hooks";
+import { useBudgetMonth, useScheduledCutoff } from "@/lib/utils/hooks";
+import { isScheduled } from "@/lib/utils/scheduled";
+import { sumTransactionSpending } from "@/lib/utils/spending";
+import ScheduledBadge from "@/components/transactions/ScheduledBadge";
 import { formatMonthLabel } from "@/lib/utils/budget-month";
 import { TransactionType, CategoryType } from "@prisma/client";
 import {
@@ -54,6 +57,9 @@ import {
   formatDateUTC,
 } from "@/lib/utils";
 import {
+  ALL_TRANSACTION_TYPES,
+  isEveryTransactionType,
+  parseTransactionTypesParam,
   SPLIT_BADGE_CLASSES,
   getSplitBadgeLabel,
 } from "@/lib/utils/transactions";
@@ -134,6 +140,10 @@ const BudgetTransactionsPageContent = () => {
   const [endDate, setEndDate] = useState<string>(() =>
     parseDateParam(searchParams.get("end")),
   );
+  const [transactionTypes, setTransactionTypes] = useState(() =>
+    parseTransactionTypesParam(searchParams.get("kinds")),
+  );
+  const scheduledCutoff = useScheduledCutoff();
   const [sortBy, setSortBy] = useState<TransactionSortBy>(() =>
     parseSortByParam(searchParams.get("sort")),
   );
@@ -301,7 +311,8 @@ const BudgetTransactionsPageContent = () => {
           matchesCategory &&
           matchesCategoryType &&
           matchesCard &&
-          matchesDateRange
+          matchesDateRange &&
+          transactionTypes.includes(transaction.transactionType)
         );
       } catch (error) {
         console.error("Error filtering transaction:", error, transaction);
@@ -338,6 +349,7 @@ const BudgetTransactionsPageContent = () => {
     selectedCard,
     startDate,
     endDate,
+    transactionTypes,
     sortBy,
     sortOrder,
   ]);
@@ -397,6 +409,8 @@ const BudgetTransactionsPageContent = () => {
     if (selectedCard !== "all") params.set("card", selectedCard);
     if (startDate) params.set("start", startDate);
     if (endDate) params.set("end", endDate);
+    if (!isEveryTransactionType(transactionTypes))
+      params.set("kinds", transactionTypes.join(","));
     if (sortBy !== "date") params.set("sort", sortBy);
     if (sortOrder !== "desc") params.set("order", sortOrder);
 
@@ -410,6 +424,7 @@ const BudgetTransactionsPageContent = () => {
     selectedCard,
     startDate,
     endDate,
+    transactionTypes,
     sortBy,
     sortOrder,
   ]);
@@ -584,6 +599,7 @@ const BudgetTransactionsPageContent = () => {
     setSelectedCard("all");
     setStartDate("");
     setEndDate("");
+    setTransactionTypes(ALL_TRANSACTION_TYPES);
     setSortBy("date");
     setSortOrder("desc");
   };
@@ -595,7 +611,8 @@ const BudgetTransactionsPageContent = () => {
     selectedCategoryType !== "all" ||
     selectedCard !== "all" ||
     startDate ||
-    endDate;
+    endDate ||
+    !isEveryTransactionType(transactionTypes);
 
   // Count non-search filters for the mobile filter icon badge
   const activeModalFilterCount = [
@@ -604,6 +621,7 @@ const BudgetTransactionsPageContent = () => {
     selectedCard !== "all",
     !!startDate,
     !!endDate,
+    !isEveryTransactionType(transactionTypes),
     sortBy !== "date" || sortOrder !== "desc",
   ].filter(Boolean).length;
 
@@ -614,6 +632,7 @@ const BudgetTransactionsPageContent = () => {
     sortOrder,
     selectedCategory,
     selectedCard,
+    transactionTypes,
     selectedCategoryType,
   };
 
@@ -624,6 +643,7 @@ const BudgetTransactionsPageContent = () => {
     sortOrder: "desc",
     selectedCategory: "all",
     selectedCard: "all",
+    transactionTypes: ALL_TRANSACTION_TYPES,
     selectedCategoryType: "all",
   };
 
@@ -634,30 +654,22 @@ const BudgetTransactionsPageContent = () => {
     setSortOrder(values.sortOrder);
     setSelectedCategory(values.selectedCategory);
     setSelectedCard(values.selectedCard);
+    setTransactionTypes(values.transactionTypes);
     if (values.selectedCategoryType !== undefined)
       setSelectedCategoryType(values.selectedCategoryType);
   };
 
-  // Calculate total spent from filtered transactions
-  const totalSpent = useMemo(() => {
-    return filteredAndSortedTransactions.reduce((total, transaction) => {
-      // Exclude INCOME and CARD_PAYMENT transactions from spending calculations
-      if (
-        transaction.transactionType === TransactionType.INCOME ||
-        transaction.transactionType === TransactionType.CARD_PAYMENT
-      ) {
-        return total;
-      }
-
-      // For returns, subtract the amount (since it's positive, we subtract to reduce total spent)
-      if (transaction.transactionType === TransactionType.RETURN) {
-        return total - Math.abs(transaction.amount);
-      }
-
-      // For regular transactions, add the absolute value (since expenses are negative)
-      return total + Math.abs(transaction.amount);
-    }, 0);
-  }, [filteredAndSortedTransactions]);
+  // The list keeps scheduled rows; money leaves them out unless included.
+  const countedTransactions = useMemo(
+    () =>
+      scheduledCutoff
+        ? filteredAndSortedTransactions.filter(
+            (transaction) => !isScheduled(transaction, scheduledCutoff),
+          )
+        : filteredAndSortedTransactions,
+    [filteredAndSortedTransactions, scheduledCutoff],
+  );
+  const totalSpent = sumTransactionSpending(countedTransactions);
 
   // Show loading state while either budget or transactions are loading
   const isPageLoading = budgetLoading || transactionsLoading;
@@ -989,6 +1001,7 @@ const BudgetTransactionsPageContent = () => {
                               {!transaction.occurredAt && (
                                 <MissingDateWarning />
                               )}
+                              <ScheduledBadge transaction={transaction} />
                             </p>
                           </div>
                         </div>
