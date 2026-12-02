@@ -161,18 +161,14 @@ function LayoutContent({ children }: { children: React.ReactNode }) {
 
           <BudgetPageNavigation
             trailing={
-              <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+              <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-1 sm:justify-end lg:flex-nowrap">
                 {monthSwitcher && (
                   <div className="w-full sm:w-auto">{monthSwitcher}</div>
                 )}
-                <ScheduledToggle className="lg:hidden" />
+                <ScheduledToggle className="lg:order-first" />
               </div>
             }
           />
-          {/* The desktop tab row has no room left beside the month switcher. */}
-          <div className="hidden justify-end px-8 lg:flex">
-            <ScheduledToggle />
-          </div>
         </>
       )}
 
