@@ -21,7 +21,7 @@ interface BudgetNavItem {
 export default function BudgetPageNavigation({
   trailing,
 }: {
-  /** The month switcher and scheduled toggle: at the right end of the desktop row, above the tabs on mobile. */
+  /** The month switcher and scheduled toggle: at the right end of the desktop row (wrapping under the tabs when tight), above the tabs on mobile. */
   trailing?: React.ReactNode;
 }) {
   const params = useParams();
@@ -66,9 +66,10 @@ export default function BudgetPageNavigation({
 
   return (
     <>
-      {/* Desktop: in-flow underline tab row under the page header */}
-      <div className="mx-auto hidden w-full items-center justify-between gap-4 bg-surface px-4 py-2 sm:px-6 lg:flex lg:px-8">
-        <nav className="scrollbar-hide min-w-0 overflow-x-auto">
+      {/* Desktop: in-flow underline tab row under the page header. The controls
+          wrap to a right-aligned line below rather than squeezing the tabs. */}
+      <div className="mx-auto hidden w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-surface px-4 py-2 sm:px-6 lg:flex lg:px-8">
+        <nav className="scrollbar-hide min-w-0 max-w-full shrink-0 overflow-x-auto">
           <div className="flex">
             {budgetNavItems.map((item) => {
               const isActive = pathname === item.href;
@@ -86,7 +87,7 @@ export default function BudgetPageNavigation({
             })}
           </div>
         </nav>
-        {trailing}
+        <div className="ml-auto">{trailing}</div>
       </div>
 
       {/* Mobile: the month switcher, then the section tabs, which stick under the

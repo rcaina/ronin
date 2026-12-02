@@ -218,8 +218,10 @@ shadow-soft` translating via `translate-x-6` / `translate-x-1`. Disabled
   is one 44px `role="switch"` button, label first. It sits right-aligned on its
   own row directly above the page's `MetricStrip`; on Overview it closes the
   timeframe row (`ml-auto`); in a budget it shares the month switcher's row from
-  `sm` to `lg` (on phones it wraps to a right-aligned row under the full-width
-  switcher) and gets its own right-aligned row under the tabs from `lg`.
+  `sm` to `lg` (on phones it wraps to a centred row under the full-width
+  switcher) and sits left of the month switcher at the end of the tab row from
+  `lg`; when they don't fit beside the tabs, the pair wraps to a right-aligned
+  line under them, never squeezing the tabs.
 - **Scheduled chip**: rows dated after today show `ScheduledBadge` (gray chip with
   a calendar-clock icon) at the end of the date line, after `MissingDateWarning`.
   Lists that always show scheduled rows (transactions, card detail) count them in
