@@ -1,6 +1,9 @@
 import { CardType, TransactionType } from "@prisma/client";
 import { describe, expect, it } from "vitest";
-import { calculateCardFinancials } from "@/lib/api-services/card-financials";
+import {
+  calculateCardFinancials,
+  calculateGeneralCardFinancials,
+} from "@/lib/api-services/card-financials";
 
 // The function's inferred return type collapses to `never`, so pin the fields under test.
 type Financials = { amountSpent: number; balance: number };
@@ -41,5 +44,24 @@ describe("calculateCardFinancials balance", () => {
     );
     expect(result.amountSpent).toBe(0);
     expect(result.balance).toBe(500);
+  });
+});
+
+describe("calculateGeneralCardFinancials balance", () => {
+  it("keeps payments in the balance when spending leaves them out", () => {
+    const budgetCard = {
+      cardType: CardType.CREDIT,
+      spendingLimit: 1000,
+      transactions: [
+        tx(TransactionType.REGULAR, 500),
+        tx(TransactionType.CARD_PAYMENT, 200),
+      ],
+    };
+    const result: Financials = calculateGeneralCardFinancials(
+      { ...budgetCard, transactions: [], budgetCards: [budgetCard] },
+      true,
+    );
+    expect(result.amountSpent).toBe(500);
+    expect(result.balance).toBe(300);
   });
 });

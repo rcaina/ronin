@@ -197,7 +197,10 @@ const CardDetailsPage = () => {
     totalSpent,
     spendingLimit ?? 0,
   );
-  const metricStrip = [totalSpent, availableAmount, spendingLimit ?? 0];
+  const metricStrip = [
+    totalSpent,
+    ...(spendingLimit ? [availableAmount, spendingLimit] : []),
+  ];
 
   return (
     <div className="flex flex-col bg-surface lg:h-screen">

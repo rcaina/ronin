@@ -605,11 +605,12 @@ const CardDetailsPage = () => {
     limitUsed,
     mappedCard.spendingLimit ?? 0,
   );
+  const showBalance = isCredit && !!periodLabel;
+  // Only figures that render decide whether the strip compacts.
   const metricStrip = [
     totalSpent,
-    mappedCard.balance,
-    available,
-    mappedCard.spendingLimit ?? 0,
+    ...(showBalance ? [mappedCard.balance] : []),
+    ...(mappedCard.spendingLimit ? [available, mappedCard.spendingLimit] : []),
   ];
 
   return (
@@ -625,7 +626,7 @@ const CardDetailsPage = () => {
                 hint={periodLabel ?? "All time"}
               />
 
-              {isCredit && periodLabel && (
+              {showBalance && (
                 <Metric
                   label="Balance"
                   value={formatMetricCurrency(mappedCard.balance, metricStrip)}

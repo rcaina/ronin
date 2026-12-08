@@ -26,7 +26,10 @@ import type {
 } from "../api-schemas/budgets";
 import { accountTemplates } from "./categories";
 import { createCard as createCardService, resolveDefaultCard } from "./cards";
-import { calculateCardFinancials } from "./card-financials";
+import {
+  calculateCardFinancials,
+  withoutCardPayments,
+} from "./card-financials";
 import type {
   UpdateBudgetData,
   BudgetCategories,
@@ -1602,11 +1605,6 @@ export const getBudgetCards = async (
       transactions: {
         where: {
           deleted: null,
-          ...(excludeCardPayments && {
-            transactionType: {
-              not: TransactionType.CARD_PAYMENT,
-            },
-          }),
           ...notScheduledWhere(scheduledBefore),
         },
         select: {
@@ -1624,7 +1622,12 @@ export const getBudgetCards = async (
   return cards.map((card) =>
     calculateCardFinancials(
       card,
-      cardTransactionsInWindow(card.transactions, monthWindow),
+      cardTransactionsInWindow(
+        excludeCardPayments
+          ? withoutCardPayments(card.transactions)
+          : card.transactions,
+        monthWindow,
+      ),
     ),
   );
 };

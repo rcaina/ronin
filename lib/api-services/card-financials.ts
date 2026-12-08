@@ -64,6 +64,15 @@ function computeCardFinancials(
   };
 }
 
+/** Leaves out card payments, for callers that want spending without them; balances keep them. */
+export const withoutCardPayments = <T extends CardTransaction>(
+  transactions: T[],
+): T[] =>
+  transactions.filter(
+    (transaction) =>
+      transaction.transactionType !== TransactionType.CARD_PAYMENT,
+  );
+
 /**
  * Computes amountSpent and the effective spendingLimit for a card from its
  * transactions, replacing the per-endpoint copies of this logic.
@@ -114,32 +123,32 @@ export function calculateGeneralCardFinancials<
       transactions: CardTransaction[];
     }[];
   },
->(card: T) {
+>(card: T, excludeCardPayments = false) {
   // Transactions recorded directly on the template card count too, alongside
   // the rollup of every linked budget card.
-  const ownFinancials = computeCardFinancials(
-    card.cardType,
-    card.spendingLimit,
-    card.transactions,
+  const rollUp = (
+    pick: (transactions: CardTransaction[]) => CardTransaction[],
+  ) =>
+    [card, ...card.budgetCards].map((each) =>
+      computeCardFinancials(
+        each.cardType,
+        each.spendingLimit,
+        pick(each.transactions),
+      ),
+    );
+  const spendingFinancials = rollUp((transactions) =>
+    excludeCardPayments ? withoutCardPayments(transactions) : transactions,
   );
-  const budgetCardFinancials = card.budgetCards.map((budgetCard) =>
-    computeCardFinancials(
-      budgetCard.cardType,
-      budgetCard.spendingLimit,
-      budgetCard.transactions,
-    ),
-  );
-
-  const amountSpent = budgetCardFinancials.reduce(
-    (sum, budgetCard) => sum + budgetCard.amountSpent,
-    ownFinancials.amountSpent,
-  );
+  const sumSpent = (financials: { amountSpent: number }[]) =>
+    financials.reduce((sum, each) => sum + each.amountSpent, 0);
+  const amountSpent = sumSpent(spendingFinancials);
+  const balance = sumSpent(rollUp((transactions) => transactions));
 
   let spendingLimit = card.spendingLimit;
   if (isDebitCardType(card.cardType)) {
-    const aggregatedLimit = budgetCardFinancials.reduce(
-      (sum, budgetCard) => sum + (budgetCard.spendingLimit ?? 0),
-      ownFinancials.spendingLimit ?? 0,
+    const aggregatedLimit = spendingFinancials.reduce(
+      (sum, each) => sum + (each.spendingLimit ?? 0),
+      0,
     );
     spendingLimit = aggregatedLimit > 0 ? roundToCents(aggregatedLimit) : null;
   }
@@ -147,7 +156,7 @@ export function calculateGeneralCardFinancials<
   return {
     ...card,
     amountSpent: roundToCents(amountSpent),
-    balance: roundToCents(amountSpent),
+    balance: roundToCents(balance),
     spendingLimit,
     transactions: undefined, // Remove transactions from response
     budgetCards: undefined, // Remove nested budget cards from response
