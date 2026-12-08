@@ -7,7 +7,11 @@ import { usePageLoading } from "@/components/ConditionalLayout";
 import { Metric, MetricStrip } from "@/components/MetricStrip";
 import Pagination from "@/components/Pagination";
 import { AlertCircle, PiggyBank, ArrowRight } from "lucide-react";
-import { formatCurrency, formatDateUTC } from "@/lib/utils";
+import {
+  formatCurrency,
+  formatDateUTC,
+  formatMetricCurrency,
+} from "@/lib/utils";
 import { flattenAllocations } from "@/lib/utils/savings";
 
 const PAGE_SIZE = 20;
@@ -53,6 +57,7 @@ const AllocationsPage = () => {
     .filter((a) => a.withdrawal)
     .reduce((sum, a) => sum + a.amount, 0);
   const netAmount = totalDeposits - totalWithdrawals;
+  const metricStrip = [totalDeposits, totalWithdrawals, netAmount];
 
   // Show loading state
   usePageLoading(savingsLoading, "Loading allocations...");
@@ -112,21 +117,21 @@ const AllocationsPage = () => {
 
           <Metric
             label="Total deposits"
-            value={formatCurrency(totalDeposits)}
+            value={formatMetricCurrency(totalDeposits, metricStrip)}
             hint="Money in"
             valueClassName="text-green-600"
           />
 
           <Metric
             label="Total withdrawals"
-            value={formatCurrency(totalWithdrawals)}
+            value={formatMetricCurrency(totalWithdrawals, metricStrip)}
             hint="Money out"
             valueClassName="text-red-600"
           />
 
           <Metric
             label="Net amount"
-            value={formatCurrency(netAmount)}
+            value={formatMetricCurrency(netAmount, metricStrip)}
             hint="Deposits minus withdrawals"
             valueClassName={netAmount >= 0 ? "text-green-600" : "text-red-600"}
           />

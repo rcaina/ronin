@@ -55,6 +55,7 @@ import {
   getCategoryBadgeColor,
   formatCurrency,
   formatDateUTC,
+  formatMetricCurrency,
 } from "@/lib/utils";
 import {
   ALL_TRANSACTION_TYPES,
@@ -737,7 +738,7 @@ const BudgetTransactionsPageContent = () => {
             />
             <Metric
               label="Total spent"
-              value={formatCurrency(totalSpent)}
+              value={formatMetricCurrency(totalSpent)}
               hint={
                 hasActiveFilters
                   ? "From filtered transactions"

@@ -1,5 +1,5 @@
 import { Edit, Trash2, CopyIcon, Check } from "lucide-react";
-import type { Card } from "@/lib/utils/cards";
+import { getLimitUsed, isCreditCard, type Card } from "@/lib/utils/cards";
 import { formatCurrency, roundToCents } from "@/lib/utils";
 import { getSelectableTileProps } from "@/lib/utils/selection";
 
@@ -11,6 +11,8 @@ interface CardProps {
   canEdit?: boolean;
   onClick?: (card: Card) => void;
   general?: boolean;
+  /** Show a credit card's balance beside Spent; only differs when Spent covers one month. */
+  showBalance?: boolean;
   /**
    * Selection mode (e.g. for merging cards). While true the normal
    * click-through and edit/copy/delete actions are suppressed in favor of a
@@ -44,6 +46,7 @@ const CardComponent = ({
   canEdit = true,
   onClick,
   general = false,
+  showBalance = false,
   selectable = false,
   selected = false,
   onToggleSelect,
@@ -51,6 +54,7 @@ const CardComponent = ({
   // In selection mode only the user's own cards can be picked; others render
   // dimmed and inert instead of navigating or exposing edit/copy/delete.
   const isSelectDisabled = selectable && !canEdit;
+  const limitUsed = getLimitUsed(card);
 
   const selectionProps = getSelectableTileProps({
     selectionMode: selectable,
@@ -231,12 +235,18 @@ const CardComponent = ({
                 </span>
               </div>
             )}
+            {showBalance && isCreditCard(card) && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-gray-500">Balance</span>
+                <span className="font-semibold tabular-nums text-gray-900">
+                  {formatCurrency(card.balance)}
+                </span>
+              </div>
+            )}
             {card.spendingLimit &&
               !general &&
               (() => {
-                const available = roundToCents(
-                  card.spendingLimit - card.amountSpent,
-                );
+                const available = roundToCents(card.spendingLimit - limitUsed);
                 return (
                   <div className="flex items-center justify-between text-sm">
                     <span className="text-gray-500">Available</span>
@@ -259,14 +269,11 @@ const CardComponent = ({
                 <span className="font-medium text-gray-500">Utilization</span>
                 <span
                   className={`font-medium tabular-nums ${getUtilizationColor(
-                    getUtilizationPercentage(
-                      card.amountSpent,
-                      card.spendingLimit,
-                    ),
+                    getUtilizationPercentage(limitUsed, card.spendingLimit),
                   )}`}
                 >
                   {getUtilizationPercentage(
-                    card.amountSpent,
+                    limitUsed,
                     card.spendingLimit,
                   ).toFixed(1)}
                   %
@@ -275,13 +282,10 @@ const CardComponent = ({
               <div className="h-2 overflow-hidden rounded-full bg-gray-100">
                 <div
                   className={`h-full rounded-full transition-all duration-500 ease-out ${
-                    getUtilizationPercentage(
-                      card.amountSpent,
-                      card.spendingLimit,
-                    ) > 80
+                    getUtilizationPercentage(limitUsed, card.spendingLimit) > 80
                       ? "bg-red-500"
                       : getUtilizationPercentage(
-                            card.amountSpent,
+                            limitUsed,
                             card.spendingLimit,
                           ) > 60
                         ? "bg-amber-500"
@@ -289,10 +293,7 @@ const CardComponent = ({
                   }`}
                   style={{
                     width: `${Math.min(
-                      getUtilizationPercentage(
-                        card.amountSpent,
-                        card.spendingLimit,
-                      ),
+                      getUtilizationPercentage(limitUsed, card.spendingLimit),
                       100,
                     )}%`,
                   }}

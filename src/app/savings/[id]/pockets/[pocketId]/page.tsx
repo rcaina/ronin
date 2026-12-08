@@ -19,7 +19,12 @@ import {
   Trash2,
   Lock,
 } from "lucide-react";
-import { roundToCents, formatCurrency, formatDateUTC } from "@/lib/utils";
+import {
+  roundToCents,
+  formatCurrency,
+  formatDateUTC,
+  formatMetricCurrency,
+} from "@/lib/utils";
 import { toast } from "react-hot-toast";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import AddAllocationModal from "@/components/savings/AddAllocationModal";
@@ -74,6 +79,7 @@ const PocketDetailPage = () => {
       : 0;
   const goalProgress = goalAmount > 0 ? (totalAllocated / goalAmount) * 100 : 0;
   const goalProgressPercentage = roundToCents(Math.min(goalProgress, 100));
+  const metricStrip = [totalAllocated, goalAmount];
   const totalAllocations = pocket?.allocations?.length ?? 0;
 
   // Set the header action button (hidden while the pocket is locked — the
@@ -298,7 +304,7 @@ const PocketDetailPage = () => {
         <MetricStrip className="mb-6">
           <Metric
             label="Total saved"
-            value={formatCurrency(totalAllocated)}
+            value={formatMetricCurrency(totalAllocated, metricStrip)}
             hint="Current balance"
             valueClassName="text-green-600"
           />
@@ -314,7 +320,7 @@ const PocketDetailPage = () => {
               <Metric
                 label="Goal progress"
                 value={`${goalProgressPercentage.toFixed(0)}%`}
-                hint={`${formatCurrency(totalAllocated)} / ${formatCurrency(goalAmount)}`}
+                hint={`${formatMetricCurrency(totalAllocated, metricStrip)} / ${formatMetricCurrency(goalAmount, metricStrip)}`}
                 valueClassName={
                   goalProgressPercentage >= 100
                     ? "text-green-600"
@@ -324,7 +330,7 @@ const PocketDetailPage = () => {
 
               <Metric
                 label="Goal amount"
-                value={formatCurrency(goalAmount)}
+                value={formatMetricCurrency(goalAmount, metricStrip)}
                 hint="Target amount"
               />
             </>

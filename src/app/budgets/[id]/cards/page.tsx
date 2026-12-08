@@ -28,11 +28,16 @@ import { usePageLoading } from "@/components/ConditionalLayout";
 import { type CardType } from "@prisma/client";
 import Button from "@/components/Button";
 import Tabs from "@/components/Tabs";
-import { type Card, mapCardType, getCardColor } from "@/lib/utils/cards";
+import {
+  type Card,
+  mapCardType,
+  getCardColor,
+  getLimitUsed,
+} from "@/lib/utils/cards";
 import { useBudgetMonth } from "@/lib/utils/hooks";
 import { formatMonthLabel } from "@/lib/utils/budget-month";
 import { Metric, MetricStrip } from "@/components/MetricStrip";
-import { formatCurrency, roundToCents } from "@/lib/utils";
+import { roundToCents, formatMetricCurrency } from "@/lib/utils";
 import type { Card as PrismaCard } from "@prisma/client";
 import { useBudget } from "@/lib/data-hooks/budgets/useBudget";
 import { useBudgetHeader } from "../../../../../components/budgets/BudgetHeaderContext";
@@ -49,6 +54,7 @@ interface BudgetCard extends PrismaCard {
     lastName: string;
   };
   amountSpent: number;
+  balance: number;
 }
 
 interface User {
@@ -140,6 +146,7 @@ const BudgetCardsPage = () => {
       lastFourDigits: prismaCard.lastFourDigits ?? undefined,
       type: mapCardType(prismaCard.cardType),
       amountSpent: prismaCard.amountSpent ?? 0,
+      balance: prismaCard.balance,
       spendingLimit: prismaCard.spendingLimit ?? undefined,
       userId: prismaCard.userId,
       user: prismaCard.user?.name ?? "Unknown user",
@@ -319,7 +326,7 @@ const BudgetCardsPage = () => {
       cards
         .filter((card) => card.spendingLimit)
         .reduce(
-          (sum, card) => sum + (card.spendingLimit ?? 0) - card.amountSpent,
+          (sum, card) => sum + (card.spendingLimit ?? 0) - getLimitUsed(card),
           0,
         ),
     );
@@ -329,6 +336,7 @@ const BudgetCardsPage = () => {
 
     return { totalSpent, totalLimit, available, creditCards };
   }, [cards]);
+  const metricStrip = [totalSpent, totalLimit, available];
 
   // Build a tab per card owner. Only surface tabs when more than one person
   // owns cards; a single owner just shows everything (no tabs needed).
@@ -441,7 +449,7 @@ const BudgetCardsPage = () => {
           <MetricStrip className="mb-4 sm:mb-6">
             <Metric
               label="Total spent"
-              value={formatCurrency(totalSpent)}
+              value={formatMetricCurrency(totalSpent, metricStrip)}
               hint={
                 isContinuous ? formatMonthLabel(month) : "Across budget cards"
               }
@@ -449,13 +457,13 @@ const BudgetCardsPage = () => {
 
             <Metric
               label="Credit limit"
-              value={formatCurrency(totalLimit)}
-              hint={isContinuous ? "Monthly limit" : "Total limit"}
+              value={formatMetricCurrency(totalLimit, metricStrip)}
+              hint="Total limit"
             />
 
             <Metric
               label="Available"
-              value={formatCurrency(available)}
+              value={formatMetricCurrency(available, metricStrip)}
               hint="Left on cards with a limit"
               valueClassName={available < 0 ? "text-red-600" : undefined}
             />
@@ -525,6 +533,7 @@ const BudgetCardsPage = () => {
                   <CardComponent
                     key={card.id}
                     card={card}
+                    showBalance={isContinuous}
                     onEdit={handleEditCard}
                     onCopy={handleCopyCard}
                     onDelete={handleDeleteCard}
@@ -573,6 +582,7 @@ const BudgetCardsPage = () => {
                   <CardComponent
                     key={card.id}
                     card={card}
+                    showBalance={isContinuous}
                     onEdit={handleEditCard}
                     onCopy={handleCopyCard}
                     onDelete={handleDeleteCard}
@@ -621,6 +631,7 @@ const BudgetCardsPage = () => {
                   <CardComponent
                     key={card.id}
                     card={card}
+                    showBalance={isContinuous}
                     onEdit={handleEditCard}
                     onCopy={handleCopyCard}
                     onDelete={handleDeleteCard}

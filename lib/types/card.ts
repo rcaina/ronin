@@ -7,6 +7,8 @@ export interface Card {
   lastFourDigits?: string | null;
   cardType: CardType;
   amountSpent?: number;
+  /** Net of every transaction, payments included; amountSpent may cover only one month. */
+  balance: number;
   spendingLimit?: number;
   userId: string;
   /** null for general (template) cards; set for cards that belong to a budget. */

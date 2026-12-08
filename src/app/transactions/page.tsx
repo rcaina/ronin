@@ -65,6 +65,7 @@ import {
   getCategoryBadgeColor,
   formatCurrency,
   formatDateUTC,
+  formatMetricCurrency,
 } from "@/lib/utils";
 import {
   ALL_TRANSACTION_TYPES,
@@ -311,6 +312,11 @@ const TransactionsPageContent = () => {
     transactionTypes,
     scheduledCutoff,
   ]);
+  const metricStrip = [
+    stats.totalAmount,
+    stats.averageAmount,
+    stats.thisMonthAmount,
+  ];
 
   // Filter and sort transactions
   const filteredAndSortedTransactions = useMemo(() => {
@@ -737,19 +743,19 @@ const TransactionsPageContent = () => {
 
               <Metric
                 label="Total spent"
-                value={formatCurrency(stats.totalAmount)}
+                value={formatMetricCurrency(stats.totalAmount, metricStrip)}
                 hint={hasActiveFilters ? "Matching filters" : "All time"}
               />
 
               <Metric
                 label="Average purchase"
-                value={formatCurrency(stats.averageAmount)}
+                value={formatMetricCurrency(stats.averageAmount, metricStrip)}
                 hint="Net of returns"
               />
 
               <Metric
                 label="Spent this month"
-                value={formatCurrency(stats.thisMonthAmount)}
+                value={formatMetricCurrency(stats.thisMonthAmount, metricStrip)}
                 hint={`${stats.thisMonthTransactions} transactions`}
               />
             </MetricStrip>
