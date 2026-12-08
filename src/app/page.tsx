@@ -51,7 +51,13 @@ import {
   LabelList,
 } from "recharts";
 import { TransactionType, BudgetStatus, PeriodType } from "@prisma/client";
-import { cn, formatCurrency, formatDateUTC, roundToCents } from "@/lib/utils";
+import {
+  cn,
+  formatCurrency,
+  formatDateUTC,
+  roundToCents,
+  formatMetricCurrency,
+} from "@/lib/utils";
 import { SPLIT_BADGE_CLASSES, isMoneyIn } from "@/lib/utils/transactions";
 import {
   calculateBudgetSpent,
@@ -138,6 +144,7 @@ export default function HomePage() {
   );
 
   const totalRemaining = roundToCents(totalIncome - totalSpent);
+  const metricStrip = [totalIncome, totalSpent, totalRemaining];
   const spendingPercentage = roundToCents(
     calculateSpendingPercentage(totalSpent, totalIncome),
   );
@@ -330,18 +337,21 @@ export default function HomePage() {
             <MetricStrip className="mb-4">
               <Metric
                 label="Total income"
-                value={formatCurrency(totalIncome)}
+                value={formatMetricCurrency(totalIncome, metricStrip)}
                 hint={`Across ${activeBudgets.length} budget${activeBudgets.length !== 1 ? "s" : ""}`}
                 valueClassName="text-green-600"
               />
               <Metric
                 label="Total spent"
-                value={formatCurrency(totalSpent)}
+                value={formatMetricCurrency(totalSpent, metricStrip)}
                 hint={`${spendingPercentage.toFixed(1)}% of income`}
               />
               <Metric
                 label="Remaining"
-                value={formatCurrency(Math.abs(totalRemaining))}
+                value={formatMetricCurrency(
+                  Math.abs(totalRemaining),
+                  metricStrip,
+                )}
                 hint={
                   totalRemaining >= 0 ? "Available to spend" : "Over budget"
                 }

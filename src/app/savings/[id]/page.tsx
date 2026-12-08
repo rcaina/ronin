@@ -14,7 +14,11 @@ import { UpgradeRequiredError } from "@/lib/data-hooks/services/http";
 import { toast } from "react-hot-toast";
 import type { CreatePocketSchema } from "@/lib/api-schemas/savings";
 import { AlertCircle, PiggyBank, Plus } from "lucide-react";
-import { formatCurrency, roundToCents } from "@/lib/utils";
+import {
+  formatCurrency,
+  roundToCents,
+  formatMetricCurrency,
+} from "@/lib/utils";
 import { getGoalProgress } from "@/lib/utils/savings";
 import { ChartContainer } from "@/components/recharts/ChartWrapper";
 import {
@@ -64,6 +68,7 @@ const SavingsCategoriesPage = () => {
       ? savings.total
       : 0;
   const goals = getGoalProgress(savings?.pockets);
+  const metricStrip = [totalSaved, goals?.goal ?? 0];
 
   // Donut breakdown of savings by pocket (uses data already on the page)
   const pocketBreakdownData =
@@ -140,7 +145,7 @@ const SavingsCategoriesPage = () => {
         <MetricStrip className="mb-4 sm:mb-6">
           <Metric
             label="Total saved"
-            value={formatCurrency(totalSaved)}
+            value={formatMetricCurrency(totalSaved, metricStrip)}
             hint="Across all pockets"
             valueClassName="text-green-600"
           />
@@ -165,7 +170,7 @@ const SavingsCategoriesPage = () => {
           {goals && (
             <Metric
               label="Total goal"
-              value={formatCurrency(goals.goal)}
+              value={formatMetricCurrency(goals.goal, metricStrip)}
               hint="Combined goal amount"
             />
           )}

@@ -1,10 +1,4 @@
-import {
-  type User,
-  type Card,
-  type CardType,
-  Prisma,
-  TransactionType,
-} from "@prisma/client";
+import { type User, type Card, type CardType, Prisma } from "@prisma/client";
 import type { PrismaClientTx } from "../prisma";
 import type {
   createCardSchema,
@@ -16,6 +10,7 @@ import { HttpError } from "../errors";
 import {
   calculateCardFinancials,
   calculateGeneralCardFinancials,
+  withoutCardPayments,
 } from "./card-financials";
 import { assertOwnedBudget, splitsInclude } from "./transactions";
 import {
@@ -50,11 +45,6 @@ export async function getCards(
   const transactionsFilter = {
     where: {
       deleted: null,
-      ...(excludeCardPayments && {
-        transactionType: {
-          not: TransactionType.CARD_PAYMENT,
-        },
-      }),
       ...notScheduledWhere(scheduledBefore),
     },
     select: {
@@ -94,7 +84,9 @@ export async function getCards(
       orderBy: { createdAt: "desc" },
     });
 
-    return generalCards.map(calculateGeneralCardFinancials);
+    return generalCards.map((card) =>
+      calculateGeneralCardFinancials(card, excludeCardPayments),
+    );
   }
 
   const cards = await tx.card.findMany({
@@ -122,7 +114,14 @@ export async function getCards(
   });
 
   // Calculate amountSpent for each card by summing related transactions
-  return cards.map(calculateCardFinancials);
+  return cards.map((card) =>
+    calculateCardFinancials(
+      card,
+      excludeCardPayments
+        ? withoutCardPayments(card.transactions)
+        : card.transactions,
+    ),
+  );
 }
 
 export async function getCardById(
@@ -136,11 +135,6 @@ export async function getCardById(
   const transactionsFilter = {
     where: {
       deleted: null,
-      ...(excludeCardPayments && {
-        transactionType: {
-          not: TransactionType.CARD_PAYMENT,
-        },
-      }),
       ...notScheduledWhere(scheduledBefore),
     },
     select: {
@@ -190,12 +184,19 @@ export async function getCardById(
 
   // A general (template) card's financials roll up its linked budget cards;
   // a budget card's come from its own transactions.
-  if (card.budget === null) return calculateGeneralCardFinancials(card);
+  if (card.budget === null) {
+    return calculateGeneralCardFinancials(card, excludeCardPayments);
+  }
   const monthWindow = resolveMonthWindow(card.budget.kind, month);
-  return calculateCardFinancials({
-    ...card,
-    transactions: cardTransactionsInWindow(card.transactions, monthWindow),
-  });
+  return calculateCardFinancials(
+    card,
+    cardTransactionsInWindow(
+      excludeCardPayments
+        ? withoutCardPayments(card.transactions)
+        : card.transactions,
+      monthWindow,
+    ),
+  );
 }
 
 // Find the user's general (template) card matching the given identity —

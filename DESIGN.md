@@ -169,7 +169,9 @@ All theme values come from `components/recharts/theme.tsx`:
   `<MetricStrip>` of `<Metric label value hint valueClassName />` cells split by
   hairlines, on the page ground, edge to edge on phones (`-mx-4`) and a rounded
   hairline band from `sm`. No icon chips. An odd last metric spans both phone
-  columns.
+  columns. Money values use `formatMetricCurrency(amount, strip)` with every
+  amount in the strip (and its summary headline), so the strip compacts
+  together ("$12.3k") once any figure reaches $10k.
 - **Summary headline**: `components/SummaryHeadline.tsx` answers the page's main
   question in one sentence above its `MetricStrip` (Reports: what you kept). Wrap the amount in `HeadlineAmount`. One per page,
   only where the page has a single answer; don't repeat that figure in the strip.

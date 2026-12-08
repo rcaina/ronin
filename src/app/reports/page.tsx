@@ -38,7 +38,7 @@ import { useBillingStatus } from "@/lib/data-hooks/billing/useBilling";
 import { useReports } from "@/lib/data-hooks/reports/useReports";
 import { UpgradeRequiredError } from "@/lib/data-hooks/services/http";
 import type { ReportRange } from "@/lib/api-schemas/reports";
-import { cn, formatCurrency } from "@/lib/utils";
+import { cn, formatMetricCurrency } from "@/lib/utils";
 
 interface RangeOption {
   value: ReportRange;
@@ -135,6 +135,7 @@ export default function ReportsPage() {
   };
   const incomeChangePct = data?.comparison?.incomeChangePct ?? null;
   const spendingChangePct = data?.comparison?.spendingChangePct ?? null;
+  const metricStrip = [summary.income, summary.spending, summary.net];
   const spendingOverTime = data?.spendingOverTime ?? [];
   const categoryBreakdown = data?.categoryBreakdown.slice(0, 8) ?? [];
   const groupSplitOverTime = data?.groupSplitOverTime ?? [];
@@ -225,14 +226,16 @@ export default function ReportsPage() {
               ) : summary.net >= 0 ? (
                 <>
                   You kept{" "}
-                  <HeadlineAmount>{formatCurrency(summary.net)}</HeadlineAmount>{" "}
+                  <HeadlineAmount>
+                    {formatMetricCurrency(summary.net, metricStrip)}
+                  </HeadlineAmount>{" "}
                   of your income.
                 </>
               ) : (
                 <>
                   You spent{" "}
                   <HeadlineAmount tone="negative">
-                    {formatCurrency(Math.abs(summary.net))}
+                    {formatMetricCurrency(Math.abs(summary.net), metricStrip)}
                   </HeadlineAmount>{" "}
                   more than you earned.
                 </>
@@ -246,7 +249,7 @@ export default function ReportsPage() {
             >
               <Metric
                 label="Income"
-                value={formatCurrency(summary.income)}
+                value={formatMetricCurrency(summary.income, metricStrip)}
                 hint={
                   incomeChangePct != null
                     ? `${formatPercent(incomeChangePct)} vs ${priorLabel}`
@@ -256,7 +259,7 @@ export default function ReportsPage() {
               />
               <Metric
                 label="Spending"
-                value={formatCurrency(summary.spending)}
+                value={formatMetricCurrency(summary.spending, metricStrip)}
                 hint={
                   spendingChangePct != null
                     ? `${formatPercent(spendingChangePct)} vs ${priorLabel}`

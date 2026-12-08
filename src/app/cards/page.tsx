@@ -30,7 +30,7 @@ import type { CardType } from "@prisma/client";
 import Button from "@/components/Button";
 import Tabs from "@/components/Tabs";
 import { mapApiCardToCard, type Card } from "@/lib/utils/cards";
-import { formatCurrency, roundToCents } from "@/lib/utils";
+import { roundToCents, formatMetricCurrency } from "@/lib/utils";
 import { Metric, MetricStrip } from "@/components/MetricStrip";
 
 interface User {
@@ -295,6 +295,7 @@ const CardsPage = () => {
 
     return { totalSpent, totalLimit, available, creditCards };
   }, [cards]);
+  const metricStrip = [totalSpent, totalLimit, available];
 
   // Build a tab per card owner. Only surface tabs when more than one person
   // owns cards; a single owner just shows everything (no tabs needed).
@@ -514,19 +515,19 @@ const CardsPage = () => {
             <MetricStrip className="mb-4 sm:mb-6">
               <Metric
                 label="Total spent"
-                value={formatCurrency(totalSpent)}
+                value={formatMetricCurrency(totalSpent, metricStrip)}
                 hint="Across all cards"
               />
 
               <Metric
                 label="Credit limit"
-                value={formatCurrency(totalLimit)}
+                value={formatMetricCurrency(totalLimit, metricStrip)}
                 hint="Across credit cards"
               />
 
               <Metric
                 label="Available"
-                value={formatCurrency(available)}
+                value={formatMetricCurrency(available, metricStrip)}
                 hint="Left on cards with a limit"
                 valueClassName={available < 0 ? "text-red-600" : undefined}
               />
