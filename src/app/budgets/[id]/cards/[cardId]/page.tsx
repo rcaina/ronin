@@ -37,7 +37,13 @@ import {
 } from "@/lib/utils/spending";
 import { useBudgetMonth } from "@/lib/utils/hooks";
 import { formatMonthLabel } from "@/lib/utils/budget-month";
-import { isDebitCard, mapApiCardToCard, type Card } from "@/lib/utils/cards";
+import {
+  getLimitUsed,
+  isCreditCard,
+  isDebitCard,
+  mapApiCardToCard,
+  type Card,
+} from "@/lib/utils/cards";
 import { usePageLoading } from "@/components/ConditionalLayout";
 import Button from "@/components/Button";
 import { CardType, TransactionType } from "@prisma/client";
@@ -52,6 +58,7 @@ import {
   formatDateUTC,
   getGroupColor,
   roundToCents,
+  formatMetricCurrency,
 } from "@/lib/utils";
 import {
   getCardTransactionDisplay,
@@ -589,13 +596,21 @@ const CardDetailsPage = () => {
   }
 
   const isDebit = isDebitCard(card);
+  const isCredit = isCreditCard(mappedCard);
   const totalSpent = mappedCard.amountSpent;
-  // A debit card's limit is the income deposited on it.
-  const available = roundToCents((mappedCard.spendingLimit ?? 0) - totalSpent);
+  // A debit card's limit is the income deposited on it; a credit card's limit applies to its balance.
+  const limitUsed = getLimitUsed(mappedCard);
+  const available = roundToCents((mappedCard.spendingLimit ?? 0) - limitUsed);
   const utilizationRate = calculateSpendingPercentage(
-    totalSpent,
+    limitUsed,
     mappedCard.spendingLimit ?? 0,
   );
+  const metricStrip = [
+    totalSpent,
+    mappedCard.balance,
+    available,
+    mappedCard.spendingLimit ?? 0,
+  ];
 
   return (
     <>
@@ -606,39 +621,42 @@ const CardDetailsPage = () => {
             <MetricStrip className="mb-4 sm:mb-6">
               <Metric
                 label="Total spent"
-                value={formatCurrency(totalSpent)}
+                value={formatMetricCurrency(totalSpent, metricStrip)}
                 hint={periodLabel ?? "All time"}
               />
+
+              {isCredit && periodLabel && (
+                <Metric
+                  label="Balance"
+                  value={formatMetricCurrency(mappedCard.balance, metricStrip)}
+                  hint="Owed, after payments"
+                />
+              )}
 
               {mappedCard.spendingLimit ? (
                 <>
                   <Metric
                     label={isDebit ? "Available funds" : "Available credit"}
-                    value={formatCurrency(available)}
+                    value={formatMetricCurrency(available, metricStrip)}
                     hint={`${utilizationRate.toFixed(1)}% utilized`}
                   />
 
                   <Metric
                     label={isDebit ? "Total income" : "Credit limit"}
-                    value={formatCurrency(mappedCard.spendingLimit)}
+                    value={formatMetricCurrency(
+                      mappedCard.spendingLimit,
+                      metricStrip,
+                    )}
                     hint={
                       isDebit
                         ? periodLabel
                           ? `Deposited in ${periodLabel}`
                           : "Deposited on card"
-                        : periodLabel
-                          ? "Monthly limit"
-                          : "Total limit"
+                        : "Total limit"
                     }
                   />
                 </>
               ) : null}
-
-              <Metric
-                label="Transactions"
-                value={transactions.length}
-                hint={periodLabel ?? "Total transactions"}
-              />
             </MetricStrip>
 
             {/* Card Info */}

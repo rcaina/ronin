@@ -67,6 +67,8 @@ function computeCardFinancials(
 /**
  * Computes amountSpent and the effective spendingLimit for a card from its
  * transactions, replacing the per-endpoint copies of this logic.
+ * `spendingTransactions` narrows amountSpent/spendingLimit (e.g. to one month);
+ * balance always nets every transaction, payments included.
  */
 export function calculateCardFinancials<
   T extends {
@@ -74,8 +76,13 @@ export function calculateCardFinancials<
     spendingLimit: number | null;
     transactions: CardTransaction[];
   },
->(card: T) {
+>(card: T, spendingTransactions: CardTransaction[] = card.transactions) {
   const { amountSpent, spendingLimit } = computeCardFinancials(
+    card.cardType,
+    card.spendingLimit,
+    spendingTransactions,
+  );
+  const { amountSpent: balance } = computeCardFinancials(
     card.cardType,
     card.spendingLimit,
     card.transactions,
@@ -84,6 +91,7 @@ export function calculateCardFinancials<
   return {
     ...card,
     amountSpent,
+    balance,
     spendingLimit,
     transactions: undefined, // Remove transactions from response
   };
@@ -139,6 +147,7 @@ export function calculateGeneralCardFinancials<
   return {
     ...card,
     amountSpent: roundToCents(amountSpent),
+    balance: roundToCents(amountSpent),
     spendingLimit,
     transactions: undefined, // Remove transactions from response
     budgetCards: undefined, // Remove nested budget cards from response

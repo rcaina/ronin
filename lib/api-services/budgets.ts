@@ -1622,9 +1622,9 @@ export const getBudgetCards = async (
 
   // Calculate amountSpent for each card by summing related transactions
   return cards.map((card) =>
-    calculateCardFinancials({
-      ...card,
-      transactions: cardTransactionsInWindow(card.transactions, monthWindow),
-    }),
+    calculateCardFinancials(
+      card,
+      cardTransactionsInWindow(card.transactions, monthWindow),
+    ),
   );
 };

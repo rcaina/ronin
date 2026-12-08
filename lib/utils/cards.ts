@@ -8,6 +8,7 @@ export interface Card {
   lastFourDigits?: string;
   type: "credit" | "debit" | "business_credit" | "business_debit" | "cash";
   amountSpent: number;
+  balance: number;
   spendingLimit?: number;
   userId: string;
   user: string;
@@ -68,6 +69,14 @@ export const getCardColor = (
 export const isDebitCard = (card: { cardType: string }): boolean =>
   card.cardType === CardType.DEBIT || card.cardType === CardType.BUSINESS_DEBIT;
 
+export const isCreditCard = (card: Pick<Card, "type">): boolean =>
+  card.type === "credit" || card.type === "business_credit";
+
+/** What counts against a card's limit: a credit card's balance owed, else what was spent. */
+export const getLimitUsed = (
+  card: Pick<Card, "type" | "amountSpent" | "balance">,
+): number => (isCreditCard(card) ? card.balance : card.amountSpent);
+
 /**
  * The oldest-created debit card in a list, used as the default payment
  * method when depositing income.
@@ -119,6 +128,7 @@ export const mapApiCardToCard = (
     lastFourDigits: apiCard.lastFourDigits ?? undefined,
     type: mapCardType(apiCard.cardType),
     amountSpent: apiCard.amountSpent ?? 0,
+    balance: apiCard.balance,
     spendingLimit: apiCard.spendingLimit,
     userId: apiCard.userId,
     user: apiCard.user?.name ?? "Unknown User",

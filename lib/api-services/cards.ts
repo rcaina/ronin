@@ -122,7 +122,7 @@ export async function getCards(
   });
 
   // Calculate amountSpent for each card by summing related transactions
-  return cards.map(calculateCardFinancials);
+  return cards.map((card) => calculateCardFinancials(card));
 }
 
 export async function getCardById(
@@ -192,10 +192,10 @@ export async function getCardById(
   // a budget card's come from its own transactions.
   if (card.budget === null) return calculateGeneralCardFinancials(card);
   const monthWindow = resolveMonthWindow(card.budget.kind, month);
-  return calculateCardFinancials({
-    ...card,
-    transactions: cardTransactionsInWindow(card.transactions, monthWindow),
-  });
+  return calculateCardFinancials(
+    card,
+    cardTransactionsInWindow(card.transactions, monthWindow),
+  );
 }
 
 // Find the user's general (template) card matching the given identity —

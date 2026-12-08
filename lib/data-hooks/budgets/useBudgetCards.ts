@@ -18,6 +18,7 @@ interface BudgetCard extends Card {
     lastName: string;
   };
   amountSpent: number;
+  balance: number;
 }
 
 const getBudgetCards = async (

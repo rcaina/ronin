@@ -11,7 +11,11 @@ import { Metric, MetricStrip } from "@/components/MetricStrip";
 import { PiggyBank, Plus } from "lucide-react";
 import CreateSavingsModal from "@/components/savings/CreateSavingsModal";
 import Button from "@/components/Button";
-import { formatCurrency, roundToCents } from "@/lib/utils";
+import {
+  formatCurrency,
+  roundToCents,
+  formatMetricCurrency,
+} from "@/lib/utils";
 import { getGoalProgress } from "@/lib/utils/savings";
 
 export default function SavingsPage() {
@@ -58,7 +62,7 @@ export default function SavingsPage() {
             <MetricStrip className="mb-4">
               <Metric
                 label="Total saved"
-                value={formatCurrency(totalSaved)}
+                value={formatMetricCurrency(totalSaved)}
                 hint="Across all accounts"
                 valueClassName="text-green-600"
               />

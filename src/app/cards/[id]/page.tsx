@@ -21,7 +21,12 @@ import {
 import { useBudgets } from "@/lib/data-hooks/budgets/useBudgets";
 import { findContinuousBudgetId } from "@/lib/utils/budget-month";
 import { mapApiCardToCard, type Card } from "@/lib/utils/cards";
-import { formatCurrency, formatDateUTC, roundToCents } from "@/lib/utils";
+import {
+  formatCurrency,
+  formatDateUTC,
+  roundToCents,
+  formatMetricCurrency,
+} from "@/lib/utils";
 import {
   calculateSpendingPercentage,
   getTransactionDate,
@@ -192,6 +197,7 @@ const CardDetailsPage = () => {
     totalSpent,
     spendingLimit ?? 0,
   );
+  const metricStrip = [totalSpent, availableAmount, spendingLimit ?? 0];
 
   return (
     <div className="flex flex-col bg-surface lg:h-screen">
@@ -278,7 +284,7 @@ const CardDetailsPage = () => {
           <MetricStrip className="mb-6">
             <Metric
               label="Total spent"
-              value={formatCurrency(totalSpent)}
+              value={formatMetricCurrency(totalSpent, metricStrip)}
               hint="All time"
             />
 
@@ -286,13 +292,13 @@ const CardDetailsPage = () => {
               <>
                 <Metric
                   label={isCreditCard ? "Available credit" : "Available funds"}
-                  value={formatCurrency(availableAmount)}
+                  value={formatMetricCurrency(availableAmount, metricStrip)}
                   hint={`${utilizationRate.toFixed(1)}% utilized`}
                 />
 
                 <Metric
                   label={isCreditCard ? "Credit limit" : "Total income"}
-                  value={formatCurrency(spendingLimit)}
+                  value={formatMetricCurrency(spendingLimit, metricStrip)}
                   hint={isCreditCard ? "Total limit" : "Deposited on card"}
                 />
               </>

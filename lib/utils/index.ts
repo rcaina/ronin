@@ -57,6 +57,35 @@ export function formatCurrency(amount: number): string {
   }).format(amount);
 }
 
+const compactCurrency = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+const wholeCurrency = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+});
+
+/**
+ * Currency for a MetricStrip figure: in full ("$1,234.56") while every figure in
+ * `strip` is under $10k, else compact ("$12.3k", "$1.3M", small ones "$457") so
+ * figures that add up to each other share one precision.
+ */
+export function formatMetricCurrency(
+  amount: number,
+  strip: readonly number[] = [amount],
+): string {
+  if (strip.every((value) => Math.abs(value) < 10_000)) {
+    return formatCurrency(amount);
+  }
+  if (Math.abs(amount) < 1000) return wholeCurrency.format(amount);
+  return compactCurrency.format(amount).replace("K", "k");
+}
+
 /**
  * Get consistent color for category groups across the application
  * @param group - The category group type (optional)
