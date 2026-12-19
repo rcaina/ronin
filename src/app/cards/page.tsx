@@ -24,7 +24,10 @@ import {
   useMergeCards,
 } from "@/lib/data-hooks/cards/useCards";
 import { CardApiError } from "@/lib/data-hooks/services/cards";
-import type { Card as ApiCard } from "@/lib/types/card";
+import type {
+  Card as ApiCard,
+  CollapsedTransfersDetails,
+} from "@/lib/types/card";
 import { usePageLoading } from "@/components/ConditionalLayout";
 import type { CardType } from "@prisma/client";
 import Button from "@/components/Button";
@@ -73,6 +76,11 @@ const CardsPage = () => {
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [showMergeModal, setShowMergeModal] = useState(false);
   const [mergeTargetId, setMergeTargetId] = useState<string | null>(null);
+  // Set when the merge would put both legs of card payments on one card.
+  const [collapsedMerge, setCollapsedMerge] = useState<{
+    targetId: string;
+    collapsedTransfers: number;
+  } | null>(null);
 
   // Map API cards to component cards
   const cards: Card[] = useMemo(() => {
@@ -260,18 +268,38 @@ const CardsPage = () => {
     setMergeTargetId(null);
   };
 
-  const handleConfirmMerge = async (targetId: string) => {
+  const handleConfirmMerge = async (
+    targetId: string,
+    deleteCollapsedTransfers = false,
+  ) => {
     try {
       await mergeCardsMutation.mutateAsync({
         sourceIds: selectedCardIds.filter((id) => id !== targetId),
         targetId,
+        deleteCollapsedTransfers,
       });
       toast.success(`Merged ${selectedCardIds.length} cards successfully!`);
       setShowMergeModal(false);
       setMergeTargetId(null);
+      setCollapsedMerge(null);
       setIsSelectingForMerge(false);
       setSelectedCardIds([]);
     } catch (err) {
+      if (
+        err instanceof CardApiError &&
+        err.status === 409 &&
+        !deleteCollapsedTransfers
+      ) {
+        const details = err.details as CollapsedTransfersDetails | undefined;
+        if (details?.collapsedTransfers) {
+          setShowMergeModal(false);
+          setCollapsedMerge({
+            targetId,
+            collapsedTransfers: details.collapsedTransfers,
+          });
+          return;
+        }
+      }
       console.error("Failed to merge cards:", err);
       toast.error("Failed to merge cards. Please try again.");
     }
@@ -705,6 +733,32 @@ const CardsPage = () => {
           itemName={cardToDelete?.name ?? ""}
           isLoading={deleteCardMutation.isPending}
           confirmText="Delete card"
+        />
+      )}
+
+      {collapsedMerge && (
+        <DeleteConfirmationModal
+          isOpen
+          onClose={() => {
+            setCollapsedMerge(null);
+            setMergeTargetId(null);
+            setIsSelectingForMerge(false);
+            setSelectedCardIds([]);
+          }}
+          onConfirm={() =>
+            void handleConfirmMerge(collapsedMerge.targetId, true)
+          }
+          title="Delete transfers to merge?"
+          message={
+            collapsedMerge.collapsedTransfers === 1
+              ? "1 card payment or transfer between these cards will be deleted, because after the merge both sides would be on the same card."
+              : `${collapsedMerge.collapsedTransfers} card payments or transfers between these cards will be deleted, because after the merge both sides would be on the same card.`
+          }
+          itemName=""
+          isLoading={mergeCardsMutation.isPending}
+          loadingText="Merging..."
+          confirmText="Delete and merge"
+          cancelText="Cancel"
         />
       )}
 

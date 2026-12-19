@@ -46,4 +46,10 @@ export interface UpdateCardRequest {
 export interface MergeCardsRequest {
   sourceIds: string[];
   targetId: string;
+  deleteCollapsedTransfers?: boolean;
+}
+
+/** `details` of the 409 a merge returns when it would put both legs of card payments on one card. */
+export interface CollapsedTransfersDetails {
+  collapsedTransfers: number;
 }
