@@ -36,6 +36,7 @@ import NewCategoryInline from "./NewCategoryInline";
 import UpgradeModal from "../UpgradeModal";
 import { formatCurrency, roundToCents } from "@/lib/utils";
 import { calculateCategoryAvailable } from "@/lib/utils/spending";
+import { splitsRefusal } from "@/lib/api-schemas/transactions";
 import {
   isDebitCard as isDebitCardType,
   oldestDebitCard,
@@ -291,9 +292,6 @@ export default function TransactionForm({
   const canMakeRecurring =
     !isEditing && !isSplitMode && !(isIncomeTransaction && !!watchedCategoryId);
 
-  // Splits are only supported for REGULAR/RETURN transactions (never income).
-  const canSplit = !isIncome && !isIncomeTransaction;
-
   // Set form values when editing
   useEffect(() => {
     if (transaction) {
@@ -313,9 +311,12 @@ export default function TransactionForm({
           : undefined,
       );
       setSelectedBudgetId(transaction.budgetId);
+      // Income funding one category in full shows in the single select.
       const incomeCategoryId =
         transaction.transactionType === TransactionType.INCOME &&
-        transaction.splits?.length === 1
+        transaction.splits?.length === 1 &&
+        roundToCents(transaction.splits[0]!.amount) ===
+          roundToCents(Math.abs(transaction.amount))
           ? transaction.splits[0]!.categoryId
           : null;
       if (incomeCategoryId) {
@@ -343,15 +344,6 @@ export default function TransactionForm({
       );
     }
   }, [transaction, budgetId, isIncome, setValue]);
-
-  // Splits only make sense for REGULAR/RETURN transactions — if the user
-  // switches the transaction type to Income while split mode is on, drop
-  // back to single-category mode rather than leaving an invalid combination.
-  useEffect(() => {
-    if (!canSplit && isSplitMode) {
-      setIsSplitMode(false);
-    }
-  }, [canSplit, isSplitMode]);
 
   // "Make recurring" is only offered while creating (not editing) and
   // outside split mode — turn it off if either becomes true mid-edit.
@@ -403,10 +395,13 @@ export default function TransactionForm({
     (row) => row.categoryId !== "" && parseFloat(row.amount) > 0,
   );
   const isSplitAllocationValid =
-    splitRows.length >= 2 &&
     splitRowsHaveCategoryAndAmount &&
     totalAmount > 0 &&
-    Math.abs(remainingAmount) < 0.005;
+    !splitsRefusal(
+      watchedTransactionType,
+      splitRows.map((row) => ({ amount: parseFloat(row.amount) || 0 })),
+      totalAmount,
+    );
 
   // Default the payment method once the (filtered) card list has actually
   // loaded. This effect is keyed on `cards`/`debitCards` so it re-runs when
@@ -567,24 +562,25 @@ export default function TransactionForm({
     // categoryId entirely (the server clears/ignores it when splits are
     // present — see lib/api-schemas/transactions.ts).
     const incomeCategoryId = data.categoryId?.trim();
-    const splitsPayload = isIncomeTransaction
-      ? incomeCategoryId
-        ? [
-            {
-              categoryId: incomeCategoryId,
-              amount: roundToCents(Math.abs(parseFloat(data.amount))),
-            },
-          ]
-        : isEditing
-          ? []
-          : undefined
-      : isSplitMode && isSplitAllocationValid
-        ? splitRows.map((row) => ({
-            categoryId: row.categoryId,
-            amount: roundToCents(Math.abs(parseFloat(row.amount))),
-            note: row.note.trim() ? row.note.trim() : undefined,
-          }))
-        : undefined;
+    const splitsPayload =
+      isIncomeTransaction && !isSplitMode
+        ? incomeCategoryId
+          ? [
+              {
+                categoryId: incomeCategoryId,
+                amount: roundToCents(Math.abs(parseFloat(data.amount))),
+              },
+            ]
+          : isEditing
+            ? []
+            : undefined
+        : isSplitMode && isSplitAllocationValid
+          ? splitRows.map((row) => ({
+              categoryId: row.categoryId,
+              amount: roundToCents(Math.abs(parseFloat(row.amount))),
+              note: row.note.trim() ? row.note.trim() : undefined,
+            }))
+          : undefined;
 
     if (isEditing && transaction) {
       const updateData: UpdateTransactionRequest = {
@@ -836,59 +832,56 @@ export default function TransactionForm({
                   </button>
                 )}
               </label>
-              {canSplit &&
-                (isPremium ? (
-                  <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-medium text-gray-600">
-                    <span className="hidden sm:inline">
-                      Split across categories
-                    </span>
-                    <span className="sm:hidden">Split</span>
-                    <span className="relative inline-flex h-6 w-11 flex-shrink-0 items-center">
-                      <input
-                        type="checkbox"
-                        checked={isSplitMode}
-                        onChange={(e) =>
-                          handleToggleSplitMode(e.target.checked)
-                        }
-                        disabled={isPending}
-                        className="peer sr-only"
-                      />
-                      <span className="absolute inset-0 rounded-full bg-gray-200 transition-colors duration-200 peer-checked:bg-secondary" />
-                      <span className="absolute left-0.5 h-5 w-5 rounded-full bg-white shadow-soft transition-transform duration-200 peer-checked:translate-x-5" />
-                    </span>
-                  </label>
-                ) : (
-                  // Free tier: the switch is genuinely disabled (AT announces
-                  // its disabled state honestly), and the upgrade action lives
-                  // on a separate, clearly-labelled button so activating it is
-                  // never a silent no-op.
-                  <div className="flex min-h-[44px] items-center gap-2 text-xs font-medium text-gray-600">
-                    <span className="hidden sm:inline">
-                      Split across categories
-                    </span>
-                    <span className="sm:hidden">Split</span>
-                    <button
-                      type="button"
-                      onClick={() => setUpgradeReason(SPLIT_UPGRADE_REASON)}
-                      aria-label="Upgrade to Premium to split transactions"
-                      className="inline-flex items-center rounded-full bg-secondary-100 px-2.5 py-0.5 text-xs font-medium text-secondary-700 transition-colors hover:bg-secondary-200"
-                    >
-                      Premium
-                    </button>
-                    <span className="relative inline-flex h-6 w-11 flex-shrink-0 items-center opacity-50">
-                      <input
-                        type="checkbox"
-                        checked={false}
-                        disabled
-                        readOnly
-                        aria-label="Split across categories"
-                        className="peer sr-only"
-                      />
-                      <span className="absolute inset-0 rounded-full bg-gray-200" />
-                      <span className="absolute left-0.5 h-5 w-5 rounded-full bg-white shadow-soft" />
-                    </span>
-                  </div>
-                ))}
+              {isPremium ? (
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-medium text-gray-600">
+                  <span className="hidden sm:inline">
+                    Split across categories
+                  </span>
+                  <span className="sm:hidden">Split</span>
+                  <span className="relative inline-flex h-6 w-11 flex-shrink-0 items-center">
+                    <input
+                      type="checkbox"
+                      checked={isSplitMode}
+                      onChange={(e) => handleToggleSplitMode(e.target.checked)}
+                      disabled={isPending}
+                      className="peer sr-only"
+                    />
+                    <span className="absolute inset-0 rounded-full bg-gray-200 transition-colors duration-200 peer-checked:bg-secondary" />
+                    <span className="absolute left-0.5 h-5 w-5 rounded-full bg-white shadow-soft transition-transform duration-200 peer-checked:translate-x-5" />
+                  </span>
+                </label>
+              ) : (
+                // Free tier: the switch is genuinely disabled (AT announces
+                // its disabled state honestly), and the upgrade action lives
+                // on a separate, clearly-labelled button so activating it is
+                // never a silent no-op.
+                <div className="flex min-h-[44px] items-center gap-2 text-xs font-medium text-gray-600">
+                  <span className="hidden sm:inline">
+                    Split across categories
+                  </span>
+                  <span className="sm:hidden">Split</span>
+                  <button
+                    type="button"
+                    onClick={() => setUpgradeReason(SPLIT_UPGRADE_REASON)}
+                    aria-label="Upgrade to Premium to split transactions"
+                    className="inline-flex items-center rounded-full bg-secondary-100 px-2.5 py-0.5 text-xs font-medium text-secondary-700 transition-colors hover:bg-secondary-200"
+                  >
+                    Premium
+                  </button>
+                  <span className="relative inline-flex h-6 w-11 flex-shrink-0 items-center opacity-50">
+                    <input
+                      type="checkbox"
+                      checked={false}
+                      disabled
+                      readOnly
+                      aria-label="Split across categories"
+                      className="peer sr-only"
+                    />
+                    <span className="absolute inset-0 rounded-full bg-gray-200" />
+                    <span className="absolute left-0.5 h-5 w-5 rounded-full bg-white shadow-soft" />
+                  </span>
+                </div>
+              )}
             </div>
 
             {isSplitMode ? (
@@ -1002,18 +995,29 @@ export default function TransactionForm({
                 {/* Live allocation footer */}
                 <div className="flex flex-col gap-1 border-t border-gray-200 pt-2 text-xs sm:flex-row sm:items-center sm:justify-between">
                   <span className="text-gray-500">
-                    Total {formatCurrency(totalAmount)} · Allocated{" "}
+                    Total {formatCurrency(totalAmount)} ·{" "}
+                    {isIncomeTransaction ? "Funding" : "Allocated"}{" "}
                     {formatCurrency(allocatedAmount)}
                   </span>
-                  <span
-                    className={`font-medium tabular-nums ${
-                      Math.abs(remainingAmount) < 0.005
-                        ? "text-green-600"
-                        : "text-red-600"
-                    }`}
-                  >
-                    Remaining {formatCurrency(remainingAmount)}
-                  </span>
+                  {isIncomeTransaction ? (
+                    <span
+                      className={`font-medium tabular-nums ${
+                        remainingAmount < 0 ? "text-red-600" : "text-gray-500"
+                      }`}
+                    >
+                      Stays in the budget {formatCurrency(remainingAmount)}
+                    </span>
+                  ) : (
+                    <span
+                      className={`font-medium tabular-nums ${
+                        Math.abs(remainingAmount) < 0.005
+                          ? "text-green-600"
+                          : "text-red-600"
+                      }`}
+                    >
+                      Remaining {formatCurrency(remainingAmount)}
+                    </span>
+                  )}
                 </div>
               </div>
             ) : (
