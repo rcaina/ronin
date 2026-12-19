@@ -26,7 +26,11 @@ import {
   pressable,
   roundToCents,
 } from "@/lib/utils";
-import { getCategoryStatus, getTransactionDate } from "@/lib/utils/spending";
+import {
+  calculateCategoryAvailable,
+  getCategoryStatus,
+  getTransactionDate,
+} from "@/lib/utils/spending";
 import ScheduledBadge from "@/components/transactions/ScheduledBadge";
 
 interface BudgetCategoriesListViewProps {
@@ -226,8 +230,9 @@ export default function BudgetCategoriesListView({
                         budgetCategory.spentAmount ?? 0,
                       );
                       const carry = budgetCategory.carry ?? 0;
+                      const funded = budgetCategory.fundedAmount ?? 0;
                       const available =
-                        (budgetCategory.allocatedAmount ?? 0) + carry;
+                        calculateCategoryAvailable(budgetCategory);
                       const remaining = roundToCents(available - spent);
                       const percentage = roundToCents(
                         available > 0 ? (spent / available) * 100 : 0,
@@ -281,6 +286,11 @@ export default function BudgetCategoriesListView({
                                         <span>
                                           Carried: {carry > 0 ? "+" : "-"}
                                           {formatCurrency(Math.abs(carry))}
+                                        </span>
+                                      )}
+                                      {funded > 0 && (
+                                        <span>
+                                          Income: +{formatCurrency(funded)}
                                         </span>
                                       )}
                                       <span

@@ -60,11 +60,20 @@ import {
   type QuickFillSource,
 } from "../utils/budget-month";
 import {
+  calculateCategoryAvailable,
   getCategoryStatus,
   isWithinWindow,
   type DateWindow,
 } from "../utils/spending";
 import { notScheduledWhere, toStoredDate } from "../utils/scheduled";
+
+/**
+ * Budget-level transactions: drops split purchases, which are category spending.
+ * Split income stays; its splits only tag categories it funds.
+ */
+export const notSplitSpendingWhere = {
+  OR: [{ splits: { none: {} } }, { transactionType: TransactionType.INCOME }],
+} satisfies Prisma.TransactionWhereInput;
 
 const resolveBudgetMonthWindow = async (
   tx: PrismaClientTx,
@@ -251,9 +260,7 @@ export async function getBudgetById(
         where: {
           deleted: null,
           categoryId: null, // Only transactions without categories (card payments/income)
-          // Split parents also have categoryId = null but are category
-          // spending, not money movement — exclude them from this list.
-          splits: { none: {} },
+          ...notSplitSpendingWhere,
           ...(excludeCardPayments && {
             transactionType: {
               not: TransactionType.CARD_PAYMENT,
@@ -719,9 +726,7 @@ export async function getBudgets(
         where: {
           deleted: null,
           categoryId: null,
-          // Exclude split parents (categoryId: null but real category
-          // spending) — this list should stay pure money movement.
-          splits: { none: {} },
+          ...notSplitSpendingWhere,
           ...(excludeCardPayments && {
             transactionType: {
               not: "CARD_PAYMENT",
@@ -958,7 +963,10 @@ export const getBudgetCategories = async (
     const isCompleted = (category: (typeof formattedCategories)[number]) =>
       getCategoryStatus(
         category.spentAmount,
-        (category.allocatedAmount ?? 0) + (carries.get(category.id) ?? 0),
+        calculateCategoryAvailable({
+          ...category,
+          carry: carries.get(category.id),
+        }),
       ) !== "open";
     const aIsCompleted = isCompleted(a);
     const bIsCompleted = isCompleted(b);

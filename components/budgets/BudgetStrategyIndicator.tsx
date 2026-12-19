@@ -4,7 +4,10 @@ import { CategoryType, StrategyType } from "@prisma/client";
 import { Target, PieChart, CheckCircle2, AlertTriangle } from "lucide-react";
 import type { BudgetWithRelations } from "@/lib/types/budget";
 import { formatCurrency, roundToCents } from "@/lib/utils";
-import { calculateCategorySpent } from "@/lib/utils/spending";
+import {
+  calculateCategoryFunding,
+  calculateCategorySpent,
+} from "@/lib/utils/spending";
 import { calculateReadyToAssign } from "@/lib/utils/budget-month";
 import { GROUP_COLORS, STATUS_COLORS } from "@/components/recharts/theme";
 
@@ -76,9 +79,11 @@ export default function BudgetStrategyIndicator({
   const hasIncome = totalIncome > 0;
 
   if (budget.strategy === StrategyType.ZERO_SUM) {
+    // Tagged income is already assigned, so Income - Allocated = Ready to assign.
     const totalAllocated = roundToCents(
       (budget.categories ?? []).reduce(
-        (sum, c) => sum + (c.allocatedAmount ?? 0),
+        (sum, c) =>
+          sum + (c.allocatedAmount ?? 0) + calculateCategoryFunding(c),
         0,
       ),
     );

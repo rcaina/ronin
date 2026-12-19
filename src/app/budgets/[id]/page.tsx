@@ -1009,6 +1009,13 @@ const BudgetDetailsPage = () => {
                   const splitParentsById = new Map<string, Transaction>();
                   (budget.categories ?? []).forEach((cat) => {
                     (cat.transactionSplits ?? []).forEach((split) => {
+                      // Income splits tag a category; this list is spending.
+                      if (
+                        split.transaction.transactionType ===
+                        TransactionType.INCOME
+                      ) {
+                        return;
+                      }
                       const entries =
                         splitEntriesByTransactionId.get(split.transactionId) ??
                         [];

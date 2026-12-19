@@ -13,7 +13,11 @@ import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import type { GroupColorFunction } from "@/lib/types/budget";
 import { TransactionType } from "@prisma/client";
 import { formatCurrency, formatDateUTC, roundToCents } from "@/lib/utils";
-import { getCategoryStatus, getTransactionDate } from "@/lib/utils/spending";
+import {
+  calculateCategoryAvailable,
+  getCategoryStatus,
+  getTransactionDate,
+} from "@/lib/utils/spending";
 import Button from "@/components/Button";
 import ToggleRow from "@/components/settings/ToggleRow";
 import { formatMonthLabel, type MonthKey } from "@/lib/utils/budget-month";
@@ -52,7 +56,8 @@ export default function BudgetCategoryCard({
   // Server-computed, so split legs count (their parent has no categoryId).
   const categorySpent = roundToCents(budgetCategory.spentAmount ?? 0);
   const carry = budgetCategory.carry ?? 0;
-  const available = (budgetCategory.allocatedAmount ?? 0) + carry;
+  const funded = budgetCategory.fundedAmount ?? 0;
+  const available = calculateCategoryAvailable(budgetCategory);
   const categoryRemaining = roundToCents(available - categorySpent);
   const categoryPercentage =
     available > 0 ? roundToCents((categorySpent / available) * 100) : 0;
@@ -287,6 +292,11 @@ export default function BudgetCategoryCard({
             >
               Carried {carry > 0 ? "+" : "-"}
               {formatCurrency(Math.abs(carry))}
+            </p>
+          )}
+          {funded > 0 && editingCategoryId !== budgetCategory.id && (
+            <p className="text-xs tabular-nums text-green-600">
+              Income +{formatCurrency(funded)}
             </p>
           )}
 

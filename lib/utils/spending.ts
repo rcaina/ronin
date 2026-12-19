@@ -73,9 +73,8 @@ export const getTransactionSpending = (
 /**
  * Net spending contribution of a single transaction split: applies the
  * *parent* transaction's type sign to the split's own amount.
- * - INCOME and CARD_PAYMENT parents are impossible by invariant (splits are
- *   only allowed on REGULAR/RETURN transactions) but are treated as 0,
- *   defensively.
+ * - INCOME parents are 0: their splits fund a category (see
+ *   `calculateCategoryFundingInWindow`). CARD_PAYMENT parents can't be split.
  * - RETURN reduces spending (refund received, so negative).
  * - everything else (REGULAR) is a purchase (positive).
  */
@@ -188,6 +187,42 @@ export const calculateTotalIncomeInWindow = (
     return sum;
   }, 0);
 };
+
+/** Income tagged to a category within a window: its share of each income split into it. */
+export const calculateCategoryFundingInWindow = (
+  category: Pick<SpendingCategory, "transactionSplits">,
+  window: DateWindow | null,
+): number =>
+  roundToCents(
+    (category.transactionSplits ?? []).reduce(
+      (sum, split) =>
+        split.transaction.transactionType === TransactionType.INCOME &&
+        isWithinWindow(split.transaction, window)
+          ? sum + split.amount
+          : sum,
+      0,
+    ),
+  );
+
+/** Income tagged to a category (all time). */
+export const calculateCategoryFunding = (
+  category: Pick<SpendingCategory, "transactionSplits">,
+): number => calculateCategoryFundingInWindow(category, null);
+
+/** What a category has to spend: its plan, what carried in, and income tagged to it. */
+export const calculateCategoryAvailable = (
+  category: Pick<SpendingCategory, "transactionSplits"> & {
+    allocatedAmount?: number | null;
+    carry?: number;
+    /** Set by the categories endpoint, which doesn't send splits. */
+    fundedAmount?: number;
+  },
+): number =>
+  roundToCents(
+    (category.allocatedAmount ?? 0) +
+      (category.carry ?? 0) +
+      (category.fundedAmount ?? calculateCategoryFunding(category)),
+  );
 
 /** Total spending within a single category (all time). */
 export const calculateCategorySpent = (category: SpendingCategory): number =>

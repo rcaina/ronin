@@ -2,6 +2,8 @@ import { CardType, TransactionType } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import {
   calculateBudgetSpent,
+  calculateCategoryAvailable,
+  calculateCategoryFundingInWindow,
   calculateCategorySpentInWindow,
   calculateSpendingPercentage,
   calculateTotalIncome,
@@ -169,7 +171,7 @@ describe("getSplitSpending", () => {
     );
   });
 
-  it("treats INCOME/CARD_PAYMENT parents as zero (defensive, impossible by invariant)", () => {
+  it("treats INCOME/CARD_PAYMENT parents as zero (income splits fund a category, not spend)", () => {
     expect(getSplitSpending(split(25, tx(TransactionType.INCOME, 100)))).toBe(
       0,
     );
@@ -333,5 +335,56 @@ describe("flattenBudgetTransactions", () => {
       ],
     };
     expect(flattenBudgetTransactions([budget])).toHaveLength(2);
+  });
+});
+
+describe("calculateCategoryFundingInWindow", () => {
+  const window = {
+    start: new Date("2026-06-01"),
+    end: new Date("2026-06-30"),
+  };
+
+  it("sums income legs tagged to the category and ignores spending legs and plain income", () => {
+    const category = {
+      transactions: [tx(TransactionType.INCOME, 500)],
+      transactionSplits: [
+        split(50, tx(TransactionType.INCOME, 200, { id: "birthday" })),
+        split(30, tx(TransactionType.REGULAR, 90, { id: "groceries" })),
+      ],
+    };
+    expect(calculateCategoryFundingInWindow(category, null)).toBe(50);
+  });
+
+  it("windows income legs by the parent income's date", () => {
+    const category = {
+      transactionSplits: [
+        split(
+          50,
+          tx(TransactionType.INCOME, 50, { occurredAt: "2026-06-15T00:00:00" }),
+        ),
+        split(
+          20,
+          tx(TransactionType.INCOME, 20, { occurredAt: "2026-07-02T00:00:00" }),
+        ),
+      ],
+    };
+    expect(calculateCategoryFundingInWindow(category, window)).toBe(50);
+  });
+});
+
+describe("calculateCategoryAvailable", () => {
+  it("adds the plan, the carry and income tagged to the category", () => {
+    const category = {
+      allocatedAmount: 100,
+      carry: -10.5,
+      transactionSplits: [split(50, tx(TransactionType.INCOME, 50))],
+    };
+    expect(calculateCategoryAvailable(category)).toBe(139.5);
+  });
+
+  it("uses a server-computed fundedAmount when the splits aren't sent", () => {
+    expect(
+      calculateCategoryAvailable({ allocatedAmount: null, fundedAmount: 25 }),
+    ).toBe(25);
   });
 });

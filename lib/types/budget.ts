@@ -147,6 +147,7 @@ export interface UpdateBudgetData {
 
 export type BudgetCategories = (Category & {
   spentAmount: number;
+  fundedAmount: number;
   transactions: Array<{
     id: string;
     name: string | null;
@@ -165,6 +166,8 @@ export type BudgetCategoryWithCategory = {
   group: string;
   allocatedAmount: number | null;
   spentAmount?: number;
+  /** Income tagged to this category (see `calculateCategoryFunding`). */
+  fundedAmount?: number;
   rollover: boolean;
   /** Month view of a continuous budget: balance rolled in from earlier months. */
   carry?: number;

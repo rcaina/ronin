@@ -2,6 +2,8 @@ import { BudgetKind, TransactionType } from "@prisma/client";
 import { HttpError } from "@/lib/errors";
 import { roundToCents } from "@/lib/utils";
 import {
+  calculateCategoryFunding,
+  calculateCategoryFundingInWindow,
   calculateCategorySpentInWindow,
   getTransactionDate,
   isWithinWindow,
@@ -361,22 +363,32 @@ export const computeCarry = (
     current < month;
     current = shiftMonth(current, 1)
   ) {
+    const window = getMonthWindow(current);
     carry +=
-      effectivePlanned(category, current) -
-      calculateCategorySpentInWindow(category, getMonthWindow(current));
+      effectivePlanned(category, current) +
+      calculateCategoryFundingInWindow(category, window) -
+      calculateCategorySpentInWindow(category, window);
   }
   return roundToCents(carry);
 };
 
-/** Month income not yet planned into a category; negative when over-planned. */
+/** Month income not yet planned into or tagged to a category; negative when over-planned. */
 export const calculateReadyToAssign = (
   income: number,
-  categories: Array<{ allocatedAmount?: number | null }>,
+  categories: Array<
+    Pick<SpendingCategory, "transactionSplits"> & {
+      allocatedAmount?: number | null;
+      fundedAmount?: number;
+    }
+  >,
 ): number =>
   roundToCents(
     income -
       categories.reduce(
-        (sum, category) => sum + (category.allocatedAmount ?? 0),
+        (sum, category) =>
+          sum +
+          (category.allocatedAmount ?? 0) +
+          (category.fundedAmount ?? calculateCategoryFunding(category)),
         0,
       ),
   );

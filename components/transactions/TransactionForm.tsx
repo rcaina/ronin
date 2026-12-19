@@ -35,6 +35,7 @@ import DateInput from "../DateInput";
 import NewCategoryInline from "./NewCategoryInline";
 import UpgradeModal from "../UpgradeModal";
 import { formatCurrency, roundToCents } from "@/lib/utils";
+import { calculateCategoryAvailable } from "@/lib/utils/spending";
 import {
   isDebitCard as isDebitCardType,
   oldestDebitCard,
@@ -183,7 +184,6 @@ export default function TransactionForm({
     PeriodType.MONTHLY,
   );
   const [recurringEndAt, setRecurringEndAt] = useState("");
-  const canMakeRecurring = !isEditing && !isSplitMode;
 
   const handleToggleRecurring = (checked: boolean) => {
     if (checked && !isPremium) {
@@ -259,6 +259,7 @@ export default function TransactionForm({
   const watchedBudgetId = watch("budgetId");
   const watchedCardId = watch("cardId");
   const watchedTransactionType = watch("transactionType");
+  const watchedCategoryId = watch("categoryId");
 
   // Update selected budget when form budget changes
   useEffect(() => {
@@ -286,6 +287,10 @@ export default function TransactionForm({
   // Determine if current transaction type is income
   const isIncomeTransaction = watchedTransactionType === TransactionType.INCOME;
 
+  // A recurring template stores a plain categoryId, which income can't carry.
+  const canMakeRecurring =
+    !isEditing && !isSplitMode && !(isIncomeTransaction && !!watchedCategoryId);
+
   // Splits are only supported for REGULAR/RETURN transactions (never income).
   const canSplit = !isIncome && !isIncomeTransaction;
 
@@ -308,7 +313,14 @@ export default function TransactionForm({
           : undefined,
       );
       setSelectedBudgetId(transaction.budgetId);
-      if (transaction.splits && transaction.splits.length > 0) {
+      const incomeCategoryId =
+        transaction.transactionType === TransactionType.INCOME &&
+        transaction.splits?.length === 1
+          ? transaction.splits[0]!.categoryId
+          : null;
+      if (incomeCategoryId) {
+        setValue("categoryId", incomeCategoryId);
+      } else if (transaction.splits && transaction.splits.length > 0) {
         setIsSplitMode(true);
         setSplitRows(
           transaction.splits.map((split) => ({
@@ -554,8 +566,19 @@ export default function TransactionForm({
     // When split mode is on and valid, build the splits payload and omit
     // categoryId entirely (the server clears/ignores it when splits are
     // present — see lib/api-schemas/transactions.ts).
-    const splitsPayload =
-      isSplitMode && isSplitAllocationValid
+    const incomeCategoryId = data.categoryId?.trim();
+    const splitsPayload = isIncomeTransaction
+      ? incomeCategoryId
+        ? [
+            {
+              categoryId: incomeCategoryId,
+              amount: roundToCents(Math.abs(parseFloat(data.amount))),
+            },
+          ]
+        : isEditing
+          ? []
+          : undefined
+      : isSplitMode && isSplitAllocationValid
         ? splitRows.map((row) => ({
             categoryId: row.categoryId,
             amount: roundToCents(Math.abs(parseFloat(row.amount))),
@@ -724,9 +747,8 @@ export default function TransactionForm({
               }`}
               disabled={isPending}
             >
-              {/* Editing income keeps the type locked: the category field is
-                  hidden in income mode, so switching to Regular/Return here
-                  would save an uncategorized spending transaction. */}
+              {/* Editing income keeps the type locked: its category is optional,
+                  so switching to Regular/Return could save uncategorized spending. */}
               {isIncome && isEditing ? (
                 <option value={TransactionType.INCOME}>Income</option>
               ) : (
@@ -788,320 +810,316 @@ export default function TransactionForm({
             </div>
           )}
 
-          {/* Category Selection - hidden for income */}
-          {!isIncome && (
-            <div className={isSplitMode ? "sm:col-span-2" : undefined}>
-              <div className="mb-1 flex items-center justify-between gap-2">
-                <label
-                  htmlFor="categoryId"
-                  className="flex items-center gap-2 text-sm font-medium text-gray-700"
-                >
-                  <span>
-                    Category{" "}
-                    {!isIncomeTransaction && !isSplitMode && (
-                      <span className="text-red-500">*</span>
-                    )}
-                  </span>
-                  {!selectedBudgetId && !isSplitMode && (
+          {/* Category Selection; on income it picks the category the money funds */}
+          <div className={isSplitMode ? "sm:col-span-2" : undefined}>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label
+                htmlFor="categoryId"
+                className="flex items-center gap-2 text-sm font-medium text-gray-700"
+              >
+                <span>
+                  {isIncomeTransaction ? "Fund a category" : "Category"}{" "}
+                  {!isIncomeTransaction && !isSplitMode && (
+                    <span className="text-red-500">*</span>
+                  )}
+                </span>
+                {!selectedBudgetId && !isSplitMode && (
+                  <button
+                    type="button"
+                    aria-label="Select a budget to see available categories."
+                    className="group relative"
+                  >
+                    <Info className="h-4 w-4 text-secondary-600" />
+                    <span className="absolute bottom-full left-0 mb-2 hidden w-64 rounded-lg bg-primary-950 p-2 text-left text-xs text-white group-hover:block group-focus:block">
+                      Select a budget to see available categories.
+                    </span>
+                  </button>
+                )}
+              </label>
+              {canSplit &&
+                (isPremium ? (
+                  <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-medium text-gray-600">
+                    <span className="hidden sm:inline">
+                      Split across categories
+                    </span>
+                    <span className="sm:hidden">Split</span>
+                    <span className="relative inline-flex h-6 w-11 flex-shrink-0 items-center">
+                      <input
+                        type="checkbox"
+                        checked={isSplitMode}
+                        onChange={(e) =>
+                          handleToggleSplitMode(e.target.checked)
+                        }
+                        disabled={isPending}
+                        className="peer sr-only"
+                      />
+                      <span className="absolute inset-0 rounded-full bg-gray-200 transition-colors duration-200 peer-checked:bg-secondary" />
+                      <span className="absolute left-0.5 h-5 w-5 rounded-full bg-white shadow-soft transition-transform duration-200 peer-checked:translate-x-5" />
+                    </span>
+                  </label>
+                ) : (
+                  // Free tier: the switch is genuinely disabled (AT announces
+                  // its disabled state honestly), and the upgrade action lives
+                  // on a separate, clearly-labelled button so activating it is
+                  // never a silent no-op.
+                  <div className="flex min-h-[44px] items-center gap-2 text-xs font-medium text-gray-600">
+                    <span className="hidden sm:inline">
+                      Split across categories
+                    </span>
+                    <span className="sm:hidden">Split</span>
                     <button
                       type="button"
-                      aria-label="Select a budget to see available categories."
-                      className="group relative"
+                      onClick={() => setUpgradeReason(SPLIT_UPGRADE_REASON)}
+                      aria-label="Upgrade to Premium to split transactions"
+                      className="inline-flex items-center rounded-full bg-secondary-100 px-2.5 py-0.5 text-xs font-medium text-secondary-700 transition-colors hover:bg-secondary-200"
                     >
-                      <Info className="h-4 w-4 text-secondary-600" />
-                      <span className="absolute bottom-full left-0 mb-2 hidden w-64 rounded-lg bg-primary-950 p-2 text-left text-xs text-white group-hover:block group-focus:block">
-                        Select a budget to see available categories.
-                      </span>
+                      Premium
                     </button>
-                  )}
-                </label>
-                {canSplit &&
-                  (isPremium ? (
-                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-medium text-gray-600">
-                      <span className="hidden sm:inline">
-                        Split across categories
-                      </span>
-                      <span className="sm:hidden">Split</span>
-                      <span className="relative inline-flex h-6 w-11 flex-shrink-0 items-center">
-                        <input
-                          type="checkbox"
-                          checked={isSplitMode}
-                          onChange={(e) =>
-                            handleToggleSplitMode(e.target.checked)
-                          }
-                          disabled={isPending}
-                          className="peer sr-only"
-                        />
-                        <span className="absolute inset-0 rounded-full bg-gray-200 transition-colors duration-200 peer-checked:bg-secondary" />
-                        <span className="absolute left-0.5 h-5 w-5 rounded-full bg-white shadow-soft transition-transform duration-200 peer-checked:translate-x-5" />
-                      </span>
-                    </label>
-                  ) : (
-                    // Free tier: the switch is genuinely disabled (AT announces
-                    // its disabled state honestly), and the upgrade action lives
-                    // on a separate, clearly-labelled button so activating it is
-                    // never a silent no-op.
-                    <div className="flex min-h-[44px] items-center gap-2 text-xs font-medium text-gray-600">
-                      <span className="hidden sm:inline">
-                        Split across categories
-                      </span>
-                      <span className="sm:hidden">Split</span>
-                      <button
-                        type="button"
-                        onClick={() => setUpgradeReason(SPLIT_UPGRADE_REASON)}
-                        aria-label="Upgrade to Premium to split transactions"
-                        className="inline-flex items-center rounded-full bg-secondary-100 px-2.5 py-0.5 text-xs font-medium text-secondary-700 transition-colors hover:bg-secondary-200"
-                      >
-                        Premium
-                      </button>
-                      <span className="relative inline-flex h-6 w-11 flex-shrink-0 items-center opacity-50">
-                        <input
-                          type="checkbox"
-                          checked={false}
-                          disabled
-                          readOnly
-                          aria-label="Split across categories"
-                          className="peer sr-only"
-                        />
-                        <span className="absolute inset-0 rounded-full bg-gray-200" />
-                        <span className="absolute left-0.5 h-5 w-5 rounded-full bg-white shadow-soft" />
-                      </span>
-                    </div>
-                  ))}
-              </div>
-
-              {isSplitMode ? (
-                <div className="space-y-2 rounded-xl border border-gray-200 bg-surface p-3">
-                  {splitRows.map((row) => (
-                    <div
-                      key={row.key}
-                      className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-surface-card p-2 sm:flex-row sm:items-center"
-                    >
-                      <select
-                        value={row.categoryId}
-                        onChange={(e) => {
-                          if (e.target.value === NEW_CATEGORY_VALUE) {
-                            // Leave `row.categoryId` alone — this select is
-                            // controlled, so React reverts the sentinel.
-                            setNewCategoryTarget({
-                              type: "split",
-                              key: row.key,
-                            });
-                            return;
-                          }
-                          updateSplitRow(row.key, {
-                            categoryId: e.target.value,
-                          });
-                        }}
-                        disabled={isPending || !selectedBudgetId}
-                        className="w-full flex-1 rounded-md border border-gray-300 px-2 py-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:w-auto"
-                      >
-                        <option value="">Select category</option>
-                        {categoryOptions.map(
-                          (budgetCategory: BudgetCategoryWithCategory) => (
-                            <option
-                              key={budgetCategory.id}
-                              value={budgetCategory.id}
-                            >
-                              {budgetCategory.name}
-                            </option>
-                          ),
-                        )}
-                        {selectedBudgetId && (
-                          <option value={NEW_CATEGORY_VALUE}>
-                            + New category
-                          </option>
-                        )}
-                      </select>
+                    <span className="relative inline-flex h-6 w-11 flex-shrink-0 items-center opacity-50">
                       <input
-                        type="text"
-                        value={row.note}
-                        onChange={(e) =>
-                          updateSplitRow(row.key, { note: e.target.value })
-                        }
-                        placeholder="Note (optional)"
-                        disabled={isPending}
-                        className="w-full flex-1 rounded-md border border-gray-300 px-2 py-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+                        type="checkbox"
+                        checked={false}
+                        disabled
+                        readOnly
+                        aria-label="Split across categories"
+                        className="peer sr-only"
                       />
-                      <div className="flex items-center gap-2">
-                        <div className="relative w-28 flex-shrink-0">
-                          <span className="absolute left-2.5 top-2 text-sm text-gray-500">
-                            $
-                          </span>
-                          <input
-                            type="number"
-                            step="0.01"
-                            value={row.amount}
-                            onChange={(e) =>
-                              updateSplitRow(row.key, {
-                                amount: e.target.value,
-                              })
-                            }
-                            placeholder="0.00"
-                            disabled={isPending}
-                            className="w-full rounded-md border border-gray-300 py-2 pl-6 pr-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => removeSplitRow(row.key)}
-                          disabled={isPending}
-                          aria-label="Remove split"
-                          className="tap-target flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-gray-400 transition-colors duration-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-
-                  {newCategoryTarget?.type === "split" && selectedBudgetId && (
-                    <NewCategoryInline
-                      budgetId={selectedBudgetId}
-                      existingNames={categoryOptions.map(
-                        (category) => category.name,
-                      )}
-                      onCreated={handleCategoryCreated}
-                      onCancel={() => setNewCategoryTarget(null)}
-                      onUpgradeRequired={setUpgradeReason}
-                    />
-                  )}
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={addSplitRow}
-                    disabled={isPending}
-                  >
-                    <Plus className="mr-1 h-4 w-4" />
-                    Add split
-                  </Button>
-
-                  {/* Live allocation footer */}
-                  <div className="flex flex-col gap-1 border-t border-gray-200 pt-2 text-xs sm:flex-row sm:items-center sm:justify-between">
-                    <span className="text-gray-500">
-                      Total {formatCurrency(totalAmount)} · Allocated{" "}
-                      {formatCurrency(allocatedAmount)}
-                    </span>
-                    <span
-                      className={`font-medium tabular-nums ${
-                        Math.abs(remainingAmount) < 0.005
-                          ? "text-green-600"
-                          : "text-red-600"
-                      }`}
-                    >
-                      Remaining {formatCurrency(remainingAmount)}
+                      <span className="absolute inset-0 rounded-full bg-gray-200" />
+                      <span className="absolute left-0.5 h-5 w-5 rounded-full bg-white shadow-soft" />
                     </span>
                   </div>
-                </div>
-              ) : (
-                <div className="relative">
-                  <select
-                    id="categoryId"
-                    {...categoryIdField}
-                    onChange={(e) => {
-                      if (e.target.value === NEW_CATEGORY_VALUE) {
-                        // Restore the previous selection so the sentinel never
-                        // becomes the form value (this field is uncontrolled,
-                        // so the DOM node needs resetting explicitly).
-                        setValue("categoryId", getValues("categoryId") ?? "");
-                        setNewCategoryTarget({ type: "single" });
-                        return;
-                      }
-                      void categoryIdField.onChange(e);
-                    }}
-                    className={`w-full rounded-md border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${
-                      errors.categoryId
-                        ? "border-red-300 focus:border-red-500 focus:ring-red-500"
-                        : !selectedBudgetId && !isIncomeTransaction
-                          ? "cursor-not-allowed border-gray-300 bg-gray-100 text-gray-500"
-                          : "border-gray-300 focus:border-secondary focus:ring-secondary"
-                    }`}
-                    disabled={
-                      isPending || (!selectedBudgetId && !isIncomeTransaction)
-                    }
+                ))}
+            </div>
+
+            {isSplitMode ? (
+              <div className="space-y-2 rounded-xl border border-gray-200 bg-surface p-3">
+                {splitRows.map((row) => (
+                  <div
+                    key={row.key}
+                    className="flex flex-col gap-2 rounded-lg border border-gray-200 bg-surface-card p-2 sm:flex-row sm:items-center"
                   >
-                    <option value="">
-                      {!selectedBudgetId
-                        ? "Please select a budget first"
+                    <select
+                      value={row.categoryId}
+                      onChange={(e) => {
+                        if (e.target.value === NEW_CATEGORY_VALUE) {
+                          // Leave `row.categoryId` alone — this select is
+                          // controlled, so React reverts the sentinel.
+                          setNewCategoryTarget({
+                            type: "split",
+                            key: row.key,
+                          });
+                          return;
+                        }
+                        updateSplitRow(row.key, {
+                          categoryId: e.target.value,
+                        });
+                      }}
+                      disabled={isPending || !selectedBudgetId}
+                      className="w-full flex-1 rounded-md border border-gray-300 px-2 py-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:w-auto"
+                    >
+                      <option value="">Select category</option>
+                      {categoryOptions.map(
+                        (budgetCategory: BudgetCategoryWithCategory) => (
+                          <option
+                            key={budgetCategory.id}
+                            value={budgetCategory.id}
+                          >
+                            {budgetCategory.name}
+                          </option>
+                        ),
+                      )}
+                      {selectedBudgetId && (
+                        <option value={NEW_CATEGORY_VALUE}>
+                          + New category
+                        </option>
+                      )}
+                    </select>
+                    <input
+                      type="text"
+                      value={row.note}
+                      onChange={(e) =>
+                        updateSplitRow(row.key, { note: e.target.value })
+                      }
+                      placeholder="Note (optional)"
+                      disabled={isPending}
+                      className="w-full flex-1 rounded-md border border-gray-300 px-2 py-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+                    />
+                    <div className="flex items-center gap-2">
+                      <div className="relative w-28 flex-shrink-0">
+                        <span className="absolute left-2.5 top-2 text-sm text-gray-500">
+                          $
+                        </span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={row.amount}
+                          onChange={(e) =>
+                            updateSplitRow(row.key, {
+                              amount: e.target.value,
+                            })
+                          }
+                          placeholder="0.00"
+                          disabled={isPending}
+                          className="w-full rounded-md border border-gray-300 py-2 pl-6 pr-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeSplitRow(row.key)}
+                        disabled={isPending}
+                        aria-label="Remove split"
+                        className="tap-target flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-gray-400 transition-colors duration-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {newCategoryTarget?.type === "split" && selectedBudgetId && (
+                  <NewCategoryInline
+                    budgetId={selectedBudgetId}
+                    existingNames={categoryOptions.map(
+                      (category) => category.name,
+                    )}
+                    onCreated={handleCategoryCreated}
+                    onCancel={() => setNewCategoryTarget(null)}
+                    onUpgradeRequired={setUpgradeReason}
+                  />
+                )}
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={addSplitRow}
+                  disabled={isPending}
+                >
+                  <Plus className="mr-1 h-4 w-4" />
+                  Add split
+                </Button>
+
+                {/* Live allocation footer */}
+                <div className="flex flex-col gap-1 border-t border-gray-200 pt-2 text-xs sm:flex-row sm:items-center sm:justify-between">
+                  <span className="text-gray-500">
+                    Total {formatCurrency(totalAmount)} · Allocated{" "}
+                    {formatCurrency(allocatedAmount)}
+                  </span>
+                  <span
+                    className={`font-medium tabular-nums ${
+                      Math.abs(remainingAmount) < 0.005
+                        ? "text-green-600"
+                        : "text-red-600"
+                    }`}
+                  >
+                    Remaining {formatCurrency(remainingAmount)}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="relative">
+                <select
+                  id="categoryId"
+                  {...categoryIdField}
+                  onChange={(e) => {
+                    if (e.target.value === NEW_CATEGORY_VALUE) {
+                      // Restore the previous selection so the sentinel never
+                      // becomes the form value (this field is uncontrolled,
+                      // so the DOM node needs resetting explicitly).
+                      setValue("categoryId", getValues("categoryId") ?? "");
+                      setNewCategoryTarget({ type: "single" });
+                      return;
+                    }
+                    void categoryIdField.onChange(e);
+                  }}
+                  className={`w-full rounded-md border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${
+                    errors.categoryId
+                      ? "border-red-300 focus:border-red-500 focus:ring-red-500"
+                      : !selectedBudgetId && !isIncomeTransaction
+                        ? "cursor-not-allowed border-gray-300 bg-gray-100 text-gray-500"
+                        : "border-gray-300 focus:border-secondary focus:ring-secondary"
+                  }`}
+                  disabled={
+                    isPending || (!selectedBudgetId && !isIncomeTransaction)
+                  }
+                >
+                  <option value="">
+                    {!selectedBudgetId
+                      ? "Please select a budget first"
+                      : isIncomeTransaction
+                        ? "None (stays in the budget)"
                         : categoryOptions.length === 0
                           ? "No categories found for this budget"
                           : isEditing && transaction?.category
                             ? `${transaction.category.name}`
                             : "Select a category"}
-                    </option>
-                    {categoryOptions.map(
-                      (budgetCategory: BudgetCategoryWithCategory) => {
-                        const allocatedAmount =
-                          (budgetCategory.allocatedAmount ?? 0) +
-                          (budgetCategory.carry ?? 0);
-                        const spentAmount = budgetCategory.spentAmount ?? 0;
-                        const availableAmount = allocatedAmount - spentAmount;
-                        return (
-                          <option
-                            key={budgetCategory.id}
-                            value={budgetCategory.id}
-                          >
-                            {budgetCategory.name} (
-                            {formatCurrency(availableAmount)} available)
-                          </option>
-                        );
-                      },
-                    )}
-                    {selectedBudgetId && (
-                      <option value={NEW_CATEGORY_VALUE}>+ New category</option>
-                    )}
-                    {/* Show current category if editing and it's not in the current budget categories */}
-                    {isEditing &&
-                      transaction &&
-                      transaction.category &&
-                      selectedBudgetId === transaction.budgetId &&
-                      !budgetCategories.some(
-                        (bc) => bc.id === transaction.categoryId,
-                      ) && (
-                        <option value={transaction.categoryId ?? ""}>
-                          {transaction.category.name} (current category)
+                  </option>
+                  {categoryOptions.map(
+                    (budgetCategory: BudgetCategoryWithCategory) => {
+                      const availableAmount =
+                        calculateCategoryAvailable(budgetCategory) -
+                        (budgetCategory.spentAmount ?? 0);
+                      return (
+                        <option
+                          key={budgetCategory.id}
+                          value={budgetCategory.id}
+                        >
+                          {budgetCategory.name} (
+                          {formatCurrency(availableAmount)} available)
                         </option>
-                      )}
-                  </select>
-                  {selectedBudgetId && categoryOptions.length === 0 && (
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2">
-                      <button
-                        type="button"
-                        aria-label="No categories found for this budget. Pick + New category to add one here."
-                        className="group relative"
-                      >
-                        <Info className="h-4 w-4 text-gray-400" />
-                        <span className="absolute bottom-full right-0 mb-2 hidden w-64 rounded-lg bg-primary-950 p-2 text-left text-xs text-white group-hover:block group-focus:block">
-                          No categories found for this budget. Pick &ldquo;+ New
-                          category&rdquo; to add one here.
-                          <span className="absolute right-2 top-full h-0 w-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-900"></span>
-                        </span>
-                      </button>
-                    </div>
+                      );
+                    },
                   )}
-                </div>
-              )}
+                  {selectedBudgetId && (
+                    <option value={NEW_CATEGORY_VALUE}>+ New category</option>
+                  )}
+                  {/* Show current category if editing and it's not in the current budget categories */}
+                  {isEditing &&
+                    transaction &&
+                    transaction.category &&
+                    selectedBudgetId === transaction.budgetId &&
+                    !budgetCategories.some(
+                      (bc) => bc.id === transaction.categoryId,
+                    ) && (
+                      <option value={transaction.categoryId ?? ""}>
+                        {transaction.category.name} (current category)
+                      </option>
+                    )}
+                </select>
+                {selectedBudgetId && categoryOptions.length === 0 && (
+                  <div className="absolute right-2 top-1/2 -translate-y-1/2">
+                    <button
+                      type="button"
+                      aria-label="No categories found for this budget. Pick + New category to add one here."
+                      className="group relative"
+                    >
+                      <Info className="h-4 w-4 text-gray-400" />
+                      <span className="absolute bottom-full right-0 mb-2 hidden w-64 rounded-lg bg-primary-950 p-2 text-left text-xs text-white group-hover:block group-focus:block">
+                        No categories found for this budget. Pick &ldquo;+ New
+                        category&rdquo; to add one here.
+                        <span className="absolute right-2 top-full h-0 w-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-900"></span>
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
-              {newCategoryTarget?.type === "single" && selectedBudgetId && (
-                <NewCategoryInline
-                  budgetId={selectedBudgetId}
-                  existingNames={categoryOptions.map(
-                    (category) => category.name,
-                  )}
-                  onCreated={handleCategoryCreated}
-                  onCancel={() => setNewCategoryTarget(null)}
-                  onUpgradeRequired={setUpgradeReason}
-                />
-              )}
-              {errors.categoryId && !isSplitMode && (
-                <p className="mt-1 text-sm text-red-600">
-                  {errors.categoryId.message}
-                </p>
-              )}
-            </div>
-          )}
+            {newCategoryTarget?.type === "single" && selectedBudgetId && (
+              <NewCategoryInline
+                budgetId={selectedBudgetId}
+                existingNames={categoryOptions.map((category) => category.name)}
+                onCreated={handleCategoryCreated}
+                onCancel={() => setNewCategoryTarget(null)}
+                onUpgradeRequired={setUpgradeReason}
+              />
+            )}
+            {errors.categoryId && !isSplitMode && (
+              <p className="mt-1 text-sm text-red-600">
+                {errors.categoryId.message}
+              </p>
+            )}
+          </div>
 
           {/* Occurred At */}
           <div className="min-w-0">

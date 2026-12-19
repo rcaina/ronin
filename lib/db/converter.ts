@@ -5,7 +5,11 @@ import {
   type Category,
   type Transaction,
 } from "@prisma/client";
-import { getSplitSpending, type SpendingSplit } from "@/lib/utils/spending";
+import {
+  calculateCategoryFunding,
+  getSplitSpending,
+  type SpendingSplit,
+} from "@/lib/utils/spending";
 
 // budget region
 
@@ -71,6 +75,7 @@ export const formatBudgetCategories = (
     return {
       ...categoryFields,
       spentAmount: transactionsSpent + splitsSpent,
+      fundedAmount: calculateCategoryFunding({ transactionSplits }),
       // Keep transactions for UI display
       transactions: category.transactions.map((transaction) => ({
         id: transaction.id,

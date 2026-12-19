@@ -12,16 +12,49 @@ export const transactionSplitInputSchema = z.object({
 
 export type TransactionSplitInput = z.infer<typeof transactionSplitInputSchema>;
 
-// Split legs must sum to the transaction's total amount, within a
-// sub-cent floating point tolerance (mirrors lib/utils/receipt.ts).
-function splitsSumMatchesAmount(
-  splits: TransactionSplitInput[],
+/**
+ * Why `splits` can't go on a transaction of this type and amount, or null when
+ * they fit. A purchase or return splits fully across two or more categories;
+ * income tags any part of itself to categories (none clears the tags).
+ */
+export function splitsRefusal(
+  transactionType: TransactionType,
+  splits: Pick<TransactionSplitInput, "amount">[],
   amount: number,
-): boolean {
-  const sum = roundToCents(
-    splits.reduce((total, split) => total + split.amount, 0),
+): { field: "transactionType" | "splits"; message: string } | null {
+  const over = roundToCents(
+    splits.reduce((total, split) => total + split.amount, 0) - amount,
   );
-  return Math.abs(sum - roundToCents(amount)) < 0.005;
+  if (transactionType === TransactionType.INCOME) {
+    return over > 0
+      ? {
+          field: "splits",
+          message: "Category amounts can't add up to more than the income",
+        }
+      : null;
+  }
+  if (
+    transactionType !== TransactionType.REGULAR &&
+    transactionType !== TransactionType.RETURN
+  ) {
+    return {
+      field: "transactionType",
+      message:
+        "Splits are only supported for REGULAR, RETURN or INCOME transactions",
+    };
+  }
+  if (splits.length < 2) {
+    return {
+      field: "splits",
+      message: "A split needs at least two categories",
+    };
+  }
+  return over !== 0
+    ? {
+        field: "splits",
+        message: "Split amounts must sum to the transaction amount",
+      }
+    : null;
 }
 
 // Zod schemas for API validation
@@ -38,7 +71,7 @@ const createTransactionBaseSchema = z.object({
     .nativeEnum(TransactionType)
     .optional()
     .default(TransactionType.REGULAR),
-  splits: z.array(transactionSplitInputSchema).min(2).optional(),
+  splits: z.array(transactionSplitInputSchema).optional(),
 });
 
 export const createTransactionSchema = createTransactionBaseSchema.superRefine(
@@ -55,22 +88,16 @@ export const createTransactionSchema = createTransactionBaseSchema.superRefine(
       });
     }
 
-    if (
-      data.transactionType !== TransactionType.REGULAR &&
-      data.transactionType !== TransactionType.RETURN
-    ) {
+    const refusal = splitsRefusal(
+      data.transactionType,
+      data.splits,
+      data.amount,
+    );
+    if (refusal) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ["transactionType"],
-        message: "Splits are only supported for REGULAR or RETURN transactions",
-      });
-    }
-
-    if (!splitsSumMatchesAmount(data.splits, data.amount)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["splits"],
-        message: "Split amounts must sum to the transaction amount",
+        path: [refusal.field],
+        message: refusal.message,
       });
     }
   },
@@ -112,7 +139,8 @@ const updateTransactionBaseSchema = z.object({
   createdAt: z.string().optional(),
   occurredAt: z.string().optional(),
   transactionType: z.nativeEnum(TransactionType).optional(),
-  splits: z.array(transactionSplitInputSchema).min(2).optional(),
+  // Checked with `splitsRefusal` in the service, against the final type and amount.
+  splits: z.array(transactionSplitInputSchema).optional(),
 });
 
 export const updateTransactionSchema = updateTransactionBaseSchema.superRefine(
@@ -126,19 +154,6 @@ export const updateTransactionSchema = updateTransactionBaseSchema.superRefine(
         code: z.ZodIssueCode.custom,
         path: ["categoryId"],
         message: "categoryId must not be set when splits are provided",
-      });
-    }
-
-    // When amount is omitted here, the service layer validates the split sum
-    // against the stored transaction amount (see Phase 2).
-    if (
-      data.amount !== undefined &&
-      !splitsSumMatchesAmount(data.splits, data.amount)
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["splits"],
-        message: "Split amounts must sum to the transaction amount",
       });
     }
   },
