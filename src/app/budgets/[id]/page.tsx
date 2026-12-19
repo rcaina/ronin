@@ -53,6 +53,7 @@ import {
   SPLIT_BADGE_CLASSES,
   getSplitBadgeLabel,
   isMoneyIn,
+  getDeleteTransactionMessage,
 } from "@/lib/utils/transactions";
 import { useBudgetDetailStats } from "@/lib/data-hooks/budgets/useBudgetStats";
 import { useBudgetHeader } from "../../../../components/budgets/BudgetHeaderContext";
@@ -1275,11 +1276,7 @@ const BudgetDetailsPage = () => {
         onClose={() => setTransactionToDelete(null)}
         onConfirm={handleConfirmDelete}
         title="Delete transaction"
-        message={
-          transactionToDelete?.splits && transactionToDelete.splits.length > 0
-            ? `This will delete the transaction '{itemName}' and its ${transactionToDelete.splits.length} category splits. This action cannot be undone.`
-            : "Are you sure you want to delete the transaction '{itemName}'? This action cannot be undone."
-        }
+        message={getDeleteTransactionMessage(transactionToDelete)}
         itemName={transactionToDelete?.name ?? "Unnamed transaction"}
         isLoading={deleteTransactionMutation.isPending}
         loadingText="Deleting..."

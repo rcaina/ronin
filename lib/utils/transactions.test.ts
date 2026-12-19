@@ -159,4 +159,12 @@ describe("idsToDelete", () => {
     ];
     expect(idsToDelete(["b", "a"], reversed)).toEqual(["a"]);
   });
+
+  it("sends both ids when a linked half is no longer a card payment", () => {
+    const retyped = [
+      { id: "a", transactionType: CARD_PAYMENT, linkedTransactionId: "b" },
+      { id: "b", transactionType: REGULAR, linkedTransactionId: "a" },
+    ];
+    expect(idsToDelete(["b", "a"], retyped)).toEqual(["b", "a"]);
+  });
 });

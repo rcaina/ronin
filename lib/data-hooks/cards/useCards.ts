@@ -91,6 +91,10 @@ export const useUpdateCard = () => {
       void queryClient.invalidateQueries({ queryKey: ["budgetCards"] });
       // Invalidate all budget queries since card updates could affect any budget
       void queryClient.invalidateQueries({ queryKey: ["budget"] });
+      // Transaction rows color their amount by the card's type.
+      void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      void queryClient.invalidateQueries({ queryKey: ["allTransactions"] });
+      void queryClient.invalidateQueries({ queryKey: ["budgetTransactions"] });
     },
   });
 };

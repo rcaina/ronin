@@ -1,4 +1,9 @@
-import { type User, CardType, TransactionType } from "@prisma/client";
+import {
+  type Prisma,
+  type User,
+  CardType,
+  TransactionType,
+} from "@prisma/client";
 import type {
   CreateTransactionSchema,
   UpdateTransactionSchema,
@@ -363,6 +368,21 @@ const assertCardPaymentCards = async (
 const nonEmpty = (value: string | null | undefined): value is string =>
   !!value && value.trim() !== "";
 
+/** The other live leg of a card payment, linked from either side. */
+export const cardPaymentPartnerWhere = (
+  accountId: string,
+  leg: { id: string; linkedTransactionId: string | null },
+): Prisma.TransactionWhereInput => ({
+  accountId,
+  deleted: null,
+  transactionType: TransactionType.CARD_PAYMENT,
+  id: { not: leg.id },
+  OR: [
+    ...(leg.linkedTransactionId ? [{ id: leg.linkedTransactionId }] : []),
+    { linkedTransactionId: leg.id },
+  ],
+});
+
 export const createTransaction = async (
   tx: PrismaClientTx,
   data: CreateTransactionSchema,
@@ -476,6 +496,17 @@ export async function updateTransaction(
     throw new HttpError(
       "Transaction does not exist or is not in user's account",
       404,
+    );
+  }
+
+  // Both legs must change together, which only the card-payment route does.
+  if (
+    current.transactionType === TransactionType.CARD_PAYMENT ||
+    data.transactionType === TransactionType.CARD_PAYMENT
+  ) {
+    throw new HttpError(
+      "Card payments are recorded and edited from the card payment form",
+      400,
     );
   }
 
@@ -654,18 +685,7 @@ export async function deleteTransaction(
   // A card payment is two linked rows; deleting either removes both.
   if (transaction.transactionType === TransactionType.CARD_PAYMENT) {
     await tx.transaction.updateMany({
-      where: {
-        accountId: user.accountId,
-        deleted: null,
-        transactionType: TransactionType.CARD_PAYMENT,
-        id: { not: id },
-        OR: [
-          ...(transaction.linkedTransactionId
-            ? [{ id: transaction.linkedTransactionId }]
-            : []),
-          { linkedTransactionId: id },
-        ],
-      },
+      where: cardPaymentPartnerWhere(user.accountId, transaction),
       data: { deleted },
     });
   }
@@ -757,13 +777,13 @@ export async function getCardPaymentPair(
   accountId: string,
   id: string,
 ) {
-  const where = {
-    accountId,
-    deleted: null,
-    transactionType: TransactionType.CARD_PAYMENT,
-  };
   const leg = await tx.transaction.findFirst({
-    where: { ...where, id },
+    where: {
+      accountId,
+      deleted: null,
+      transactionType: TransactionType.CARD_PAYMENT,
+      id,
+    },
     select: cardPaymentLegSelect,
   });
   if (!leg) {
@@ -771,19 +791,23 @@ export async function getCardPaymentPair(
   }
 
   const partner = await tx.transaction.findFirst({
-    where: {
-      ...where,
-      id: { not: id },
-      OR: [
-        ...(leg.linkedTransactionId ? [{ id: leg.linkedTransactionId }] : []),
-        { linkedTransactionId: id },
-      ],
-    },
+    where: cardPaymentPartnerWhere(accountId, leg),
     select: cardPaymentLegSelect,
   });
   if (!partner) {
     throw new HttpError(
       "This payment isn't linked to a payment on another card, so it can't be edited. Delete it and record the payment again.",
+      409,
+    );
+  }
+  // Older payments stored negative legs, and older edits could move one leg to another budget.
+  if (
+    leg.budgetId !== partner.budgetId ||
+    leg.amount <= 0 ||
+    partner.amount <= 0
+  ) {
+    throw new HttpError(
+      "This payment's two sides don't match, so it can't be edited. Delete it and record the payment again.",
       409,
     );
   }

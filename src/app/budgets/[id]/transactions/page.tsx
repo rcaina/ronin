@@ -66,6 +66,8 @@ import {
   getSplitBadgeLabel,
   getCardTransactionDisplay,
   idsToDelete,
+  getDeleteTransactionMessage,
+  getBulkDeleteMessage,
 } from "@/lib/utils/transactions";
 import { useBudgetHeader } from "../../../../../components/budgets/BudgetHeaderContext";
 import LockedBudgetGate from "../LockedBudgetGate";
@@ -1139,11 +1141,7 @@ const BudgetTransactionsPageContent = () => {
         onClose={handleCancelDelete}
         onConfirm={handleConfirmDelete}
         title="Delete transaction"
-        message={
-          transactionToDelete?.splits && transactionToDelete.splits.length > 0
-            ? `This will delete the transaction '{itemName}' and its ${transactionToDelete.splits.length} category splits. This action cannot be undone.`
-            : "Are you sure you want to delete the transaction '{itemName}'? This action cannot be undone."
-        }
+        message={getDeleteTransactionMessage(transactionToDelete)}
         itemName={transactionToDelete?.name ?? "Unnamed transaction"}
         isLoading={deleteTransactionMutation.isPending}
         loadingText="Deleting..."
@@ -1157,7 +1155,7 @@ const BudgetTransactionsPageContent = () => {
         onClose={handleCancelBulkDelete}
         onConfirm={handleConfirmBulkDelete}
         title="Delete multiple transactions"
-        message="Are you sure you want to delete {itemName}? This action cannot be undone."
+        message={getBulkDeleteMessage(selectedTransactions, transactions)}
         itemName={`${selectedTransactions.size} selected transaction${selectedTransactions.size !== 1 ? "s" : ""}`}
         isLoading={deleteTransactionMutation.isPending}
         loadingText="Deleting..."
