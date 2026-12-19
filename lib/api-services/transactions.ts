@@ -6,6 +6,7 @@ import {
   TransactionType,
 } from "@prisma/client";
 import {
+  normalizeSplits,
   splitsRefusal,
   type CreateTransactionSchema,
   type UpdateTransactionSchema,
@@ -19,6 +20,7 @@ import { HttpError } from "../errors";
 import { lockAccountCards } from "./cards";
 import { toIsoDateString } from "../utils/csv";
 import { receivesCardPayment } from "../utils/transactions";
+import { isDebitCard } from "../utils/cards";
 import {
   duplicateKey,
   normalizeName,
@@ -343,6 +345,13 @@ export const assertOwnedCard = async (
   return card;
 };
 
+// Ready to Assign only counts income on a debit card, so only that income may fund categories.
+const assertIncomeCanFund = (card: { cardType: CardType } | null) => {
+  if (!card || !isDebitCard(card)) {
+    throw new HttpError("Only income on a debit card can fund a category", 400);
+  }
+};
+
 const isCreditCardType = (cardType: CardType | undefined) =>
   cardType === CardType.CREDIT || cardType === CardType.BUSINESS_CREDIT;
 
@@ -415,8 +424,11 @@ const insertTransaction = async (
       data.budgetId,
     );
   }
-  if (nonEmpty(data.cardId)) {
-    await assertOwnedCard(tx, user.accountId, data.cardId, data.budgetId);
+  const card = nonEmpty(data.cardId)
+    ? await assertOwnedCard(tx, user.accountId, data.cardId, data.budgetId)
+    : null;
+  if (hasSplits && data.transactionType === TransactionType.INCOME) {
+    assertIncomeCanFund(card);
   }
 
   // Create the transaction first
@@ -541,28 +553,20 @@ export async function updateTransaction(
     );
   }
   const finalCardId = data.cardId ?? current.cardId;
-  if (
-    nonEmpty(finalCardId) &&
-    (movesBudget || finalCardId !== current.cardId)
-  ) {
-    await assertOwnedCard(tx, user.accountId, finalCardId, finalBudgetId);
-  }
+  const checkedCard =
+    nonEmpty(finalCardId) && (movesBudget || finalCardId !== current.cardId)
+      ? await assertOwnedCard(tx, user.accountId, finalCardId, finalBudgetId)
+      : undefined;
 
   const finalTransactionType = data.transactionType ?? current.transactionType;
   const finalAmount = data.amount ?? current.amount;
-  if (data.splits !== undefined) {
-    const refusal = splitsRefusal(
-      finalTransactionType,
-      data.splits,
-      finalAmount,
-    );
+  const splits =
+    data.splits && normalizeSplits(finalTransactionType, data.splits);
+  if (splits !== undefined) {
+    const refusal = splitsRefusal(finalTransactionType, splits, finalAmount);
     if (refusal) throw new HttpError(refusal.message, 400);
     if (hasSplits) {
-      await validateSplitCategoriesBelongToBudget(
-        tx,
-        finalBudgetId,
-        data.splits,
-      );
+      await validateSplitCategoriesBelongToBudget(tx, finalBudgetId, splits);
     }
   } else if (
     !clearsSplits &&
@@ -588,6 +592,26 @@ export async function updateTransaction(
       );
       if (refusal) throw new HttpError(refusal.message, 400);
     }
+  }
+
+  const fundsAfterUpdate =
+    finalTransactionType === TransactionType.INCOME &&
+    (hasSplits ||
+      (data.splits === undefined &&
+        !clearsSplits &&
+        current.splits.length > 0));
+  if (fundsAfterUpdate) {
+    assertIncomeCanFund(
+      checkedCard ??
+        (nonEmpty(finalCardId)
+          ? await assertOwnedCard(
+              tx,
+              user.accountId,
+              finalCardId,
+              finalBudgetId,
+            )
+          : null),
+    );
   }
 
   return await tx.transaction.update({
@@ -622,7 +646,7 @@ export async function updateTransaction(
             splits: {
               deleteMany: {},
               createMany: {
-                data: data.splits!.map((split) => ({
+                data: splits!.map((split) => ({
                   categoryId: split.categoryId,
                   amount: split.amount,
                   note: split.note,

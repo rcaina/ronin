@@ -371,14 +371,20 @@ const BudgetTransactionsPageContent = () => {
       { id: string; name: string; group: string; actualCategoryId: string }
     >();
     transactions.forEach((t) => {
-      if (t.category && !uniqueCategories.has(t.category.id)) {
-        uniqueCategories.set(t.category.id, {
-          id: t.category.id,
-          name: t.category.name,
-          group: t.category.group,
-          actualCategoryId: t.category.id,
-        });
-      }
+      const transactionCategories = [
+        ...(t.category ? [t.category] : []),
+        ...(t.splits?.map((split) => split.category) ?? []),
+      ];
+      transactionCategories.forEach((category) => {
+        if (!uniqueCategories.has(category.id)) {
+          uniqueCategories.set(category.id, {
+            id: category.id,
+            name: category.name,
+            group: category.group,
+            actualCategoryId: category.id,
+          });
+        }
+      });
     });
     return Array.from(uniqueCategories.values()).sort((a, b) =>
       a.name.localeCompare(b.name),

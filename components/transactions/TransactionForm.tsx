@@ -312,10 +312,11 @@ export default function TransactionForm({
           : undefined,
       );
       setSelectedBudgetId(transaction.budgetId);
-      // Income funding one category in full shows in the single select.
+      // Income funding one category in full shows in the single select; a note keeps it in split mode so saving doesn't drop it.
       const incomeCategoryId =
         transaction.transactionType === TransactionType.INCOME &&
         transaction.splits?.length === 1 &&
+        !transaction.splits[0]!.note &&
         roundToCents(transaction.splits[0]!.amount) ===
           roundToCents(Math.abs(transaction.amount))
           ? transaction.splits[0]!.categoryId
@@ -354,16 +355,20 @@ export default function TransactionForm({
     }
   }, [canMakeRecurring, isRecurring]);
 
+  // Free accounts may fund one category with part of an income; more legs are Premium.
+  const canUseSplitMode = isPremium || isIncomeTransaction;
+  const minSplitRows = isPremium ? 2 : 1;
+
   const handleToggleSplitMode = (checked: boolean) => {
-    if (checked && !isPremium) {
+    if (checked && !canUseSplitMode) {
       setUpgradeReason(SPLIT_UPGRADE_REASON);
       return;
     }
     setIsSplitMode(checked);
     if (checked) {
       setSplitRows((rows) => {
-        if (rows.length >= 2) return rows;
-        const needed = 2 - rows.length;
+        if (rows.length >= minSplitRows) return rows;
+        const needed = minSplitRows - rows.length;
         return [
           ...rows,
           ...Array.from({ length: needed }, () => makeEmptySplitRow()),
@@ -373,6 +378,10 @@ export default function TransactionForm({
   };
 
   const addSplitRow = () => {
+    if (!isPremium && splitRows.length >= 1) {
+      setUpgradeReason(SPLIT_UPGRADE_REASON);
+      return;
+    }
     setSplitRows((rows) => [...rows, makeEmptySplitRow()]);
   };
 
@@ -393,14 +402,17 @@ export default function TransactionForm({
   );
   const remainingAmount = roundToCents(totalAmount - allocatedAmount);
   const splitRowsHaveCategoryAndAmount = splitRows.every(
-    (row) => row.categoryId !== "" && parseFloat(row.amount) > 0,
+    (row) =>
+      row.categoryId !== "" && roundToCents(parseFloat(row.amount) || 0) > 0,
   );
   const isSplitAllocationValid =
     splitRowsHaveCategoryAndAmount &&
     totalAmount > 0 &&
     !splitsRefusal(
       watchedTransactionType,
-      splitRows.map((row) => ({ amount: parseFloat(row.amount) || 0 })),
+      splitRows.map((row) => ({
+        amount: roundToCents(parseFloat(row.amount) || 0),
+      })),
       totalAmount,
     );
 
@@ -737,7 +749,17 @@ export default function TransactionForm({
             </label>
             <select
               id="transactionType"
-              {...register("transactionType")}
+              {...register("transactionType", {
+                onChange: (e: { target: { value: string } }) => {
+                  // A free account's split mode only covers funding from income.
+                  if (
+                    billingStatus?.isPremium === false &&
+                    e.target.value !== TransactionType.INCOME
+                  ) {
+                    setIsSplitMode(false);
+                  }
+                },
+              })}
               className={`w-full rounded-md border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${
                 errors.transactionType
                   ? "border-red-300 focus:border-red-500 focus:ring-red-500"
@@ -834,7 +856,7 @@ export default function TransactionForm({
                   </button>
                 )}
               </label>
-              {isPremium ? (
+              {canUseSplitMode ? (
                 <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs font-medium text-gray-600">
                   <span className="hidden sm:inline">
                     Split across categories
@@ -992,6 +1014,11 @@ export default function TransactionForm({
                 >
                   <Plus className="mr-1 h-4 w-4" />
                   Add split
+                  {!isPremium && splitRows.length >= 1 && (
+                    <span className="ml-2 inline-flex items-center rounded-full bg-secondary-100 px-2.5 py-0.5 text-xs font-medium text-secondary-700">
+                      Premium
+                    </span>
+                  )}
                 </Button>
 
                 {/* Live allocation footer */}

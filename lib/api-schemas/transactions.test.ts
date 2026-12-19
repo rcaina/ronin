@@ -109,6 +109,34 @@ describe("createTransactionSchema splits", () => {
     }
   });
 
+  it("checks income splits after rounding them to cents", () => {
+    const result = createTransactionSchema.safeParse({
+      ...baseCreate,
+      transactionType: TransactionType.INCOME,
+      splits: [
+        { categoryId: "cat-1", amount: 15.004 },
+        { categoryId: "cat-2", amount: 15.004 },
+      ],
+    });
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.splits?.map((split) => split.amount)).toEqual([
+        15, 15,
+      ]);
+    }
+  });
+
+  it("rejects an income split that rounds to zero", () => {
+    const result = createTransactionSchema.safeParse({
+      ...baseCreate,
+      transactionType: TransactionType.INCOME,
+      splits: [{ categoryId: "cat-1", amount: 0.004 }],
+    });
+
+    expect(result.success).toBe(false);
+  });
+
   it("rejects splits on a card payment", () => {
     const result = createTransactionSchema.safeParse({
       ...baseCreate,
