@@ -50,6 +50,7 @@ export async function getCards(
     select: {
       amount: true,
       transactionType: true,
+      paymentLeg: true,
     },
   };
 
@@ -140,6 +141,7 @@ export async function getCardById(
     select: {
       amount: true,
       transactionType: true,
+      paymentLeg: true,
       occurredAt: true,
       createdAt: true,
     },
@@ -682,6 +684,7 @@ export const getCardTransactions = async (
           cardType: true,
         },
       },
+      linkedTransaction: { select: { card: { select: { cardType: true } } } },
       user: {
         select: {
           id: true,

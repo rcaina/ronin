@@ -525,7 +525,7 @@ const CardsPage = () => {
                   icon: <Merge className="h-4 w-4" />,
                 },
                 {
-                  label: "Pay credit card",
+                  label: "Pay card or transfer",
                   onClick: () => setShowCardPaymentModal(true),
                   icon: <CreditCard className="h-4 w-4" />,
                 },
