@@ -53,7 +53,7 @@ import type {
 import {
   SPLIT_BADGE_CLASSES,
   getSplitBadgeLabel,
-  isMoneyIn,
+  getCardTransactionDisplay,
   getDeleteTransactionMessage,
 } from "@/lib/utils/transactions";
 import { useBudgetDetailStats } from "@/lib/data-hooks/budgets/useBudgetStats";
@@ -158,7 +158,7 @@ const BudgetDetailsPage = () => {
       },
       {
         icon: <DollarSign className="h-4 w-4" />,
-        label: "Pay credit card",
+        label: "Pay card or transfer",
         addsTransaction: true,
         onClick: () => setIsCardPaymentOpen(true),
         variant: "secondary" as const,
@@ -1085,6 +1085,11 @@ const BudgetDetailsPage = () => {
 
                   return recentTransactions.map((transaction) => {
                     const isEditing = editingTransactionId === transaction.id;
+                    const amountDisplay = getCardTransactionDisplay(
+                      transaction.transactionType,
+                      null,
+                      transaction.amount,
+                    );
 
                     if (isEditing) {
                       return (
@@ -1200,15 +1205,9 @@ const BudgetDetailsPage = () => {
                             </div>
                             <div className="text-right">
                               <div
-                                className={`text-sm font-semibold tabular-nums ${
-                                  isMoneyIn(transaction.transactionType)
-                                    ? "text-green-600"
-                                    : ""
-                                }`}
+                                className={`text-sm font-semibold tabular-nums ${amountDisplay.colorClass}`}
                               >
-                                {isMoneyIn(transaction.transactionType)
-                                  ? "+"
-                                  : ""}
+                                {amountDisplay.prefix}
                                 {formatCurrency(Math.abs(transaction.amount))}
                               </div>
                               <div className="text-xs capitalize text-gray-500">

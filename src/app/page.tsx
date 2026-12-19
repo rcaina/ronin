@@ -60,8 +60,8 @@ import {
 } from "@/lib/utils";
 import {
   SPLIT_BADGE_CLASSES,
+  getCardTransactionDisplay,
   getIncomeFundsLabel,
-  isMoneyIn,
 } from "@/lib/utils/transactions";
 import {
   calculateBudgetSpent,
@@ -643,71 +643,76 @@ export default function HomePage() {
 
                   {recentTransactions.length > 0 ? (
                     <div className="divide-y divide-gray-200/70">
-                      {recentTransactions.map((transaction) => (
-                        <div
-                          key={transaction.id}
-                          className="flex items-center justify-between py-3"
-                        >
-                          <div className="flex items-center gap-2">
-                            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-secondary/10">
-                              <Receipt className="h-3.5 w-3.5 text-secondary-600" />
-                            </div>
-                            <div>
-                              <p className="text-xs font-medium text-gray-900 sm:text-sm">
-                                {transaction.name ?? "Unnamed transaction"}
-                              </p>
-                              <p className="flex items-center gap-1 text-xs text-gray-500">
-                                {transaction.splits &&
-                                transaction.splits.length > 0 ? (
+                      {recentTransactions.map((transaction) => {
+                        const amountDisplay = getCardTransactionDisplay(
+                          transaction.transactionType,
+                          null,
+                          transaction.amount,
+                        );
+                        return (
+                          <div
+                            key={transaction.id}
+                            className="flex items-center justify-between py-3"
+                          >
+                            <div className="flex items-center gap-2">
+                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-secondary/10">
+                                <Receipt className="h-3.5 w-3.5 text-secondary-600" />
+                              </div>
+                              <div>
+                                <p className="text-xs font-medium text-gray-900 sm:text-sm">
+                                  {transaction.name ?? "Unnamed transaction"}
+                                </p>
+                                <p className="flex items-center gap-1 text-xs text-gray-500">
+                                  {transaction.splits &&
+                                  transaction.splits.length > 0 ? (
+                                    <span
+                                      className={cn(
+                                        "inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                                        SPLIT_BADGE_CLASSES,
+                                      )}
+                                    >
+                                      {transaction.transactionType === "INCOME"
+                                        ? getIncomeFundsLabel(
+                                            transaction.splits,
+                                          )
+                                        : "Split"}
+                                    </span>
+                                  ) : (
+                                    <span>
+                                      {transaction.category?.name ??
+                                        "No category"}
+                                    </span>
+                                  )}
                                   <span
-                                    className={cn(
-                                      "inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium",
-                                      SPLIT_BADGE_CLASSES,
-                                    )}
+                                    className="inline-flex items-center gap-1"
+                                    suppressHydrationWarning
                                   >
-                                    {transaction.transactionType === "INCOME"
-                                      ? getIncomeFundsLabel(transaction.splits)
-                                      : "Split"}
+                                    •{" "}
+                                    {formatDateUTC(
+                                      getTransactionDate(transaction),
+                                    )}
+                                    {!transaction.occurredAt && (
+                                      <MissingDateWarning />
+                                    )}
+                                    <ScheduledBadge transaction={transaction} />
                                   </span>
-                                ) : (
-                                  <span>
-                                    {transaction.category?.name ??
-                                      "No category"}
-                                  </span>
+                                </p>
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <p
+                                className={cn(
+                                  "text-xs font-medium tabular-nums sm:text-sm",
+                                  amountDisplay.colorClass,
                                 )}
-                                <span
-                                  className="inline-flex items-center gap-1"
-                                  suppressHydrationWarning
-                                >
-                                  •{" "}
-                                  {formatDateUTC(
-                                    getTransactionDate(transaction),
-                                  )}
-                                  {!transaction.occurredAt && (
-                                    <MissingDateWarning />
-                                  )}
-                                  <ScheduledBadge transaction={transaction} />
-                                </span>
+                              >
+                                {amountDisplay.prefix}
+                                {formatCurrency(Math.abs(transaction.amount))}
                               </p>
                             </div>
                           </div>
-                          <div className="text-right">
-                            <p
-                              className={cn(
-                                "text-xs font-medium tabular-nums sm:text-sm",
-                                isMoneyIn(transaction.transactionType)
-                                  ? "text-green-600"
-                                  : "text-gray-900",
-                              )}
-                            >
-                              {isMoneyIn(transaction.transactionType)
-                                ? "+"
-                                : ""}
-                              {formatCurrency(Math.abs(transaction.amount))}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="py-5 text-center">

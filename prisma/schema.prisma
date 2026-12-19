@@ -234,6 +234,8 @@ model Transaction {
   userId                 String
   user                   User                  @relation(fields: [userId], references: [id])
   transactionType        TransactionType       @default(REGULAR)
+  // Which side of a CARD_PAYMENT this row is; null on payments recorded before it existed.
+  paymentLeg             CardPaymentLeg?
   linkedTransactionId    String?
   linkedTransaction      Transaction?          @relation("LinkedTransactions", fields: [linkedTransactionId], references: [id])
   linkedTransactions     Transaction[]         @relation("LinkedTransactions")
@@ -464,6 +466,11 @@ enum TransactionType {
   RETURN
   CARD_PAYMENT
   INCOME
+}
+
+enum CardPaymentLeg {
+  FROM
+  TO
 }
 
 enum BudgetKind {

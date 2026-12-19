@@ -32,7 +32,10 @@ import {
   getTransactionDate,
 } from "@/lib/utils/spending";
 import { useBackNavigation } from "@/lib/utils/navigation-history";
-import { getCardTransactionDisplay } from "@/lib/utils/transactions";
+import {
+  getCardPaymentLabel,
+  getCardTransactionDisplay,
+} from "@/lib/utils/transactions";
 import { usePageLoading } from "@/components/ConditionalLayout";
 import Button from "@/components/Button";
 import { CardType, TransactionType } from "@prisma/client";
@@ -221,12 +224,14 @@ const CardDetailsPage = () => {
                   variant: "primary" as const,
                 },
               ]),
-          ...(!isGeneralCard &&
-          (card.cardType === CardType.CREDIT ||
-            card.cardType === CardType.BUSINESS_CREDIT)
+          ...(!isGeneralCard
             ? [
                 {
-                  label: "Pay credit card",
+                  label:
+                    card.cardType === CardType.CREDIT ||
+                    card.cardType === CardType.BUSINESS_CREDIT
+                      ? "Pay credit card"
+                      : "Transfer",
                   onClick: () => setShowCardPaymentModal(true),
                   icon: <CreditCard className="h-4 w-4" />,
                 },
@@ -396,6 +401,7 @@ const CardDetailsPage = () => {
                     transaction.transactionType,
                     transaction.card?.cardType ?? card.cardType,
                     transaction.amount,
+                    transaction.paymentLeg,
                   );
                   return (
                     <div
@@ -412,6 +418,11 @@ const CardDetailsPage = () => {
                             TransactionType.INCOME ? (
                               <p className="text-sm font-medium text-green-600">
                                 Income
+                              </p>
+                            ) : transaction.transactionType ===
+                              TransactionType.CARD_PAYMENT ? (
+                              <p className="text-sm text-gray-500">
+                                {getCardPaymentLabel(transaction)}
                               </p>
                             ) : (
                               <p className="text-sm text-gray-500">

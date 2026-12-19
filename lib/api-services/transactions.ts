@@ -1,6 +1,7 @@
 import {
   type Prisma,
   type User,
+  CardPaymentLeg,
   CardType,
   TransactionType,
 } from "@prisma/client";
@@ -17,6 +18,7 @@ import type { PrismaClientTx } from "../prisma";
 import { HttpError } from "../errors";
 import { lockAccountCards } from "./cards";
 import { toIsoDateString } from "../utils/csv";
+import { receivesCardPayment } from "../utils/transactions";
 import {
   duplicateKey,
   normalizeName,
@@ -48,6 +50,7 @@ const transactionInclude = {
   },
   Budget: true,
   card: { select: { cardType: true } },
+  linkedTransaction: { select: { card: { select: { cardType: true } } } },
   ...splitsInclude,
 } as const;
 
@@ -343,13 +346,13 @@ const assertCardPaymentCards = async (
   toCardId: string,
   budgetId: string,
 ) => {
+  if (fromCardId === toCardId) {
+    throw new HttpError("Pick two different cards", 400);
+  }
   const from = await assertOwnedCard(tx, accountId, fromCardId, budgetId);
-  const to = await assertOwnedCard(tx, accountId, toCardId, budgetId);
-  if (isCreditCardType(from.cardType) || !isCreditCardType(to.cardType)) {
-    throw new HttpError(
-      "A card payment goes from a debit or cash card to a credit card",
-      400,
-    );
+  await assertOwnedCard(tx, accountId, toCardId, budgetId);
+  if (isCreditCardType(from.cardType)) {
+    throw new HttpError("Money can only move out of a debit or cash card", 400);
   }
 };
 
@@ -670,8 +673,7 @@ export async function createCardPayment(
 
   // Create two linked transactions, both storing the positive payment amount
   // (enforced by createCardPaymentSchema). Card balance math interprets a
-  // CARD_PAYMENT as money out on the source (debit/cash) card and as a
-  // balance reduction on the destination (credit) card.
+  // CARD_PAYMENT by its paymentLeg: money out on the FROM card, money in on the TO card.
   const fromTransaction = await tx.transaction.create({
     data: {
       name: data.name ?? `Payment from ${data.fromCardId}`,
@@ -683,6 +685,7 @@ export async function createCardPayment(
       accountId: user.accountId,
       userId: user.id,
       transactionType: TransactionType.CARD_PAYMENT,
+      paymentLeg: CardPaymentLeg.FROM,
       createdAt: data.createdAt ? new Date(data.createdAt) : new Date(),
       occurredAt: data.occurredAt ? new Date(data.occurredAt) : undefined,
     },
@@ -700,6 +703,7 @@ export async function createCardPayment(
       accountId: user.accountId,
       userId: user.id,
       transactionType: TransactionType.CARD_PAYMENT,
+      paymentLeg: CardPaymentLeg.TO,
       linkedTransactionId: fromTransaction.id, // Link to the source transaction
       createdAt: data.createdAt ? new Date(data.createdAt) : new Date(),
       occurredAt: data.occurredAt ? new Date(data.occurredAt) : undefined,
@@ -729,9 +733,10 @@ const cardPaymentLegSelect = {
   occurredAt: true,
   linkedTransactionId: true,
   card: { select: { cardType: true } },
+  paymentLeg: true,
 } as const;
 
-/** Both legs of the card payment that `id` (either leg) belongs to; the leg on a credit card is `to`. */
+/** Both legs of the card payment that `id` (either leg) belongs to, split by which side receives. */
 export async function getCardPaymentPair(
   tx: PrismaClientTx,
   accountId: string,
@@ -772,15 +777,16 @@ export async function getCardPaymentPair(
     );
   }
 
-  const isCreditLeg = (l: typeof leg) => isCreditCardType(l.card?.cardType);
-  if (isCreditLeg(leg) === isCreditLeg(partner)) {
+  const receives = (l: typeof leg) =>
+    receivesCardPayment(l.card?.cardType, l.paymentLeg);
+  if (receives(leg) === receives(partner)) {
     throw new HttpError(
-      "Card payment must move money from a debit or cash card to a credit card",
+      "Can't tell which side of this payment sent the money. Delete it and record it again.",
       409,
     );
   }
 
-  return isCreditLeg(leg)
+  return receives(leg)
     ? { from: partner, to: leg }
     : { from: leg, to: partner };
 }
@@ -811,12 +817,16 @@ export async function updateCardPayment(
 
   const fromTransaction = await tx.transaction.update({
     where: { id: from.id, accountId: user.accountId, deleted: null },
-    data: { ...shared, cardId: data.fromCardId },
+    data: {
+      ...shared,
+      cardId: data.fromCardId,
+      paymentLeg: CardPaymentLeg.FROM,
+    },
     include: transactionInclude,
   });
   const toTransaction = await tx.transaction.update({
     where: { id: to.id, accountId: user.accountId, deleted: null },
-    data: { ...shared, cardId: data.toCardId },
+    data: { ...shared, cardId: data.toCardId, paymentLeg: CardPaymentLeg.TO },
     include: transactionInclude,
   });
 

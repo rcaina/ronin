@@ -1572,6 +1572,7 @@ export const getBudgetTransactions = async (
       category: true,
       Budget: true,
       card: { select: { cardType: true } },
+      linkedTransaction: { select: { card: { select: { cardType: true } } } },
       // So the UI can render a split breakdown per transaction row.
       splits: {
         include: {
@@ -1625,6 +1626,7 @@ export const getBudgetCards = async (
         select: {
           amount: true,
           transactionType: true,
+          paymentLeg: true,
           occurredAt: true,
           createdAt: true,
         },

@@ -65,6 +65,7 @@ import {
   SPLIT_BADGE_CLASSES,
   getIncomeFundsLabel,
   getSplitBadgeLabel,
+  getCardPaymentLabel,
   getCardTransactionDisplay,
   idsToDelete,
   getDeleteTransactionMessage,
@@ -909,6 +910,7 @@ const BudgetTransactionsPageContent = () => {
                     transaction.transactionType,
                     transaction.card?.cardType,
                     transaction.amount,
+                    transaction.paymentLeg,
                   );
                   const isSplitExpanded = expandedSplitIds.has(transaction.id);
 
@@ -987,7 +989,7 @@ const BudgetTransactionsPageContent = () => {
                               >
                                 {transaction.transactionType ===
                                 TransactionType.CARD_PAYMENT
-                                  ? "Card payment"
+                                  ? getCardPaymentLabel(transaction)
                                   : hasSplits
                                     ? transaction.transactionType ===
                                       TransactionType.INCOME

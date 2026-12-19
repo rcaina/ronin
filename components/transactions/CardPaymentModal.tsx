@@ -12,6 +12,7 @@ import {
 } from "@/lib/data-hooks/transactions/useTransactions";
 import type { TransactionWithRelations } from "@/lib/types/transaction";
 import { CARD_TYPE_LABELS, isDebitCard } from "@/lib/utils/cards";
+import { isTransfer as isTransferRow } from "@/lib/utils/transactions";
 
 import Button from "@/components/Button";
 import Modal from "@/components/Modal";
@@ -71,6 +72,15 @@ export function CardPaymentModal({
   }, [currentCard?.cardType]);
 
   const currentCardBudgetId = currentCard?.budgetId ?? undefined;
+
+  const toCardType = allCards.find(
+    (card) => card.id === formData.toCardId,
+  )?.cardType;
+  // Until an edited payment loads, its row says whether it is a transfer.
+  const isTransfer = toCardType
+    ? toCardType !== CardType.CREDIT && toCardType !== CardType.BUSINESS_CREDIT
+    : !!editingTransaction && isTransferRow(editingTransaction);
+  const noun = isTransfer ? "Transfer" : "Card payment";
 
   useEffect(() => {
     if (editingTransaction) {
@@ -137,10 +147,10 @@ export function CardPaymentModal({
           budgetId: paymentBudgetId,
           data: { ...data, amount },
         });
-        toast.success("Card payment updated");
+        toast.success(`${noun} updated`);
       } else {
         await createCardPaymentMutation.mutateAsync({ ...formData, amount });
-        toast.success("Card payment created");
+        toast.success(`${noun} created`);
       }
 
       setFormData(emptyForm);
@@ -151,7 +161,7 @@ export function CardPaymentModal({
       toast.error(
         editingTransaction && error instanceof Error
           ? error.message
-          : "Failed to create card payment. Please try again.",
+          : `Failed to ${editingTransaction ? "save" : "create"} ${noun.toLowerCase()}. Please try again.`,
       );
     } finally {
       setIsSubmitting(false);
@@ -172,6 +182,9 @@ export function CardPaymentModal({
       card.cardType === CardType.CREDIT ||
       card.cardType === CardType.BUSINESS_CREDIT,
   );
+  const transferCards = debitCards.filter(
+    (card) => card.id !== formData.fromCardId,
+  );
 
   const isPending =
     isSubmitting ||
@@ -188,7 +201,13 @@ export function CardPaymentModal({
       isOpen={isOpen}
       onClose={onClose}
       variant="sheet"
-      title={editingTransaction ? "Edit card payment" : "Pay credit card"}
+      title={
+        editingTransaction
+          ? `Edit ${noun.toLowerCase()}`
+          : isTransfer
+            ? "Transfer money"
+            : "Pay card or transfer"
+      }
       footer={
         <div className="flex gap-3">
           <Button
@@ -214,7 +233,11 @@ export function CardPaymentModal({
             }
             className="flex-1"
           >
-            {editingTransaction ? "Save payment" : "Pay card"}
+            {editingTransaction
+              ? `Save ${isTransfer ? "transfer" : "payment"}`
+              : isTransfer
+                ? "Transfer"
+                : "Pay card"}
           </Button>
         </div>
       }
@@ -225,7 +248,7 @@ export function CardPaymentModal({
         </p>
       )}
       {editingTransaction && !editingPayment && !editingPaymentError && (
-        <p className="mb-4 text-sm text-gray-500">Loading payment…</p>
+        <p className="mb-4 text-sm text-gray-500">Loading…</p>
       )}
 
       <form
@@ -282,12 +305,18 @@ export function CardPaymentModal({
 
         <div>
           <label htmlFor={`${fieldId}-from`} className={labelClass}>
-            Pay from (debit or cash)
+            From (debit or cash)
           </label>
           <select
             id={`${fieldId}-from`}
             value={formData.fromCardId}
-            onChange={(e) => handleInputChange("fromCardId", e.target.value)}
+            onChange={(e) =>
+              setFormData((prev) => ({
+                ...prev,
+                fromCardId: e.target.value,
+                toCardId: prev.toCardId === e.target.value ? "" : prev.toCardId,
+              }))
+            }
             required
             className={fieldClass}
           >
@@ -302,7 +331,7 @@ export function CardPaymentModal({
 
         <div>
           <label htmlFor={`${fieldId}-to`} className={labelClass}>
-            Credit card to pay
+            To
           </label>
           <select
             id={`${fieldId}-to`}
@@ -312,11 +341,24 @@ export function CardPaymentModal({
             className={fieldClass}
           >
             <option value="">Select a card</option>
-            {creditCards.map((card) => (
-              <option key={card.id} value={card.id}>
-                {cardLabel(card)}
-              </option>
-            ))}
+            {creditCards.length > 0 && (
+              <optgroup label="Credit cards">
+                {creditCards.map((card) => (
+                  <option key={card.id} value={card.id}>
+                    {cardLabel(card)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {transferCards.length > 0 && (
+              <optgroup label="Debit and cash">
+                {transferCards.map((card) => (
+                  <option key={card.id} value={card.id}>
+                    {cardLabel(card)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
 
@@ -329,7 +371,9 @@ export function CardPaymentModal({
             type="text"
             value={formData.name}
             onChange={(e) => handleInputChange("name", e.target.value)}
-            placeholder="e.g. Credit card payment"
+            placeholder={
+              isTransfer ? "e.g. Move to savings" : "e.g. Credit card payment"
+            }
             className={fieldClass}
           />
         </div>
