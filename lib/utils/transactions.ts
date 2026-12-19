@@ -127,6 +127,14 @@ export const SPLIT_BADGE_CLASSES = "bg-accent text-primary";
 export const getSplitBadgeLabel = (splitCount: number): string =>
   `Split · ${splitCount} categor${splitCount === 1 ? "y" : "ies"}`;
 
+/** Label for income tagged to categories, e.g. "Funds Allowance" or "Funds 2 categories". */
+export const getIncomeFundsLabel = (
+  splits: Array<{ category?: { name: string } | null }>,
+): string =>
+  splits.length === 1 && splits[0]?.category
+    ? `Funds ${splits[0].category.name}`
+    : `Funds ${splits.length} categories`;
+
 /**
  * Badge classes for the small "Recurring" indicator shown next to a
  * transaction that was auto-posted by the recurring-transactions engine

@@ -25,6 +25,7 @@ import type {
   createBudgetWithCardsSchema,
 } from "../api-schemas/budgets";
 import { accountTemplates } from "./categories";
+import { splitsInclude } from "./transactions";
 import { createCard as createCardService, resolveDefaultCard } from "./cards";
 import {
   calculateCardFinancials,
@@ -269,6 +270,8 @@ export async function getBudgetById(
         },
         include: {
           card: true,
+          // Income's category tags, so its rows can say what they fund.
+          ...splitsInclude,
         },
         orderBy: [
           { occurredAt: { sort: "desc" as const, nulls: "last" as const } },
@@ -933,6 +936,8 @@ export const getBudgetCategories = async (
           amount: true,
           transaction: {
             select: {
+              id: true,
+              name: true,
               transactionType: true,
               amount: true,
               createdAt: true,

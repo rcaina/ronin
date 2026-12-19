@@ -56,7 +56,7 @@ export default function BudgetCategoryCard({
   // Server-computed, so split legs count (their parent has no categoryId).
   const categorySpent = roundToCents(budgetCategory.spentAmount ?? 0);
   const carry = budgetCategory.carry ?? 0;
-  const funded = budgetCategory.fundedAmount ?? 0;
+  const fundedBy = budgetCategory.fundedBy ?? [];
   const available = calculateCategoryAvailable(budgetCategory);
   const categoryRemaining = roundToCents(available - categorySpent);
   const categoryPercentage =
@@ -294,10 +294,25 @@ export default function BudgetCategoryCard({
               {formatCurrency(Math.abs(carry))}
             </p>
           )}
-          {funded > 0 && editingCategoryId !== budgetCategory.id && (
-            <p className="text-xs tabular-nums text-green-600">
-              Income +{formatCurrency(funded)}
-            </p>
+          {fundedBy.length > 0 && editingCategoryId !== budgetCategory.id && (
+            <div className="text-xs">
+              <p className="text-gray-500">Funded by</p>
+              <ul>
+                {fundedBy.map((income) => (
+                  <li
+                    key={income.id}
+                    className="flex items-baseline justify-between gap-2"
+                  >
+                    <span className="truncate text-gray-700">
+                      {income.name ?? "Income"}
+                    </span>
+                    <span className="flex-shrink-0 tabular-nums text-green-600">
+                      +{formatCurrency(income.amount)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
 
           <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100">

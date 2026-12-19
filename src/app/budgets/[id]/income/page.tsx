@@ -27,6 +27,7 @@ import ScheduledBadge from "@/components/transactions/ScheduledBadge";
 import { useBudgetHeader } from "../../../../../components/budgets/BudgetHeaderContext";
 import AddTransactionModal from "@/components/transactions/AddTransactionModal";
 import type { TransactionWithRelations } from "@/lib/types/transaction";
+import { getIncomeFundsLabel } from "@/lib/utils/transactions";
 
 interface IncomeTransaction {
   id: string;
@@ -41,6 +42,7 @@ interface IncomeTransaction {
     name: string;
     cardType: string;
   } | null;
+  splits?: { category: { name: string } }[];
 }
 
 export default function IncomePage() {
@@ -286,7 +288,9 @@ export default function IncomePage() {
                               {transaction.name ?? "Unnamed income"}
                             </span>
                             <span className="inline-flex items-center rounded-full bg-accent px-2 py-1 text-xs font-medium text-primary">
-                              Income
+                              {transaction.splits?.length
+                                ? getIncomeFundsLabel(transaction.splits)
+                                : "Income"}
                             </span>
                             {transaction.description && (
                               <DescriptionTooltip
