@@ -1549,6 +1549,7 @@ export const getBudgetTransactions = async (
     category: Category | null;
     Budget: Budget;
     splits: TransactionSplitWithCategory[];
+    card: { cardType: CardType } | null;
   })[]
 > => {
   const monthWindow = await resolveBudgetMonthWindow(tx, budgetId, month);
@@ -1557,6 +1558,7 @@ export const getBudgetTransactions = async (
     include: {
       category: true,
       Budget: true,
+      card: { select: { cardType: true } },
       // So the UI can render a split breakdown per transaction row.
       splits: {
         include: {

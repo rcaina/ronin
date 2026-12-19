@@ -1,6 +1,7 @@
 import type {
   Transaction,
   Budget,
+  CardType,
   Category,
   TransactionSplit,
 } from "@prisma/client";
@@ -42,4 +43,5 @@ export type TransactionWithRelations = Transaction & {
     | null;
   Budget?: Budget;
   splits?: TransactionSplitWithCategory[];
+  card?: { cardType: CardType } | null;
 };

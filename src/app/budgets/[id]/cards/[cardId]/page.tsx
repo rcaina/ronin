@@ -63,6 +63,7 @@ import {
 import {
   getCardTransactionDisplay,
   getSplitBadgeLabel,
+  getDeleteTransactionMessage,
 } from "@/lib/utils/transactions";
 import LockedBudgetGate from "../../LockedBudgetGate";
 
@@ -243,6 +244,8 @@ const CardDetailsPage = () => {
   >(null);
   const [editingSplitTransaction, setEditingSplitTransaction] =
     useState<TransactionWithRelations | null>(null);
+  const [editingCardPayment, setEditingCardPayment] =
+    useState<TransactionWithRelations | null>(null);
   const [transactionToDelete, setTransactionToDelete] =
     useState<TransactionWithRelations | null>(null);
   const deleteTransactionMutation = useDeleteTransaction();
@@ -390,11 +393,8 @@ const CardDetailsPage = () => {
   };
 
   const handleEditTransaction = (transaction: TransactionWithRelations) => {
-    // Check if this is a card payment transaction
     if (transaction.transactionType === "CARD_PAYMENT") {
-      toast.error(
-        "Card payment transactions cannot be edited. Please delete and recreate if needed.",
-      );
+      setEditingCardPayment(transaction);
       return;
     }
     // Splits and income can't be saved by the inline editor (it requires a
@@ -964,6 +964,7 @@ const CardDetailsPage = () => {
                     const amountDisplay = getCardTransactionDisplay(
                       transaction.transactionType,
                       card.cardType,
+                      transaction.amount,
                     );
 
                     return (
@@ -1110,17 +1111,19 @@ const CardDetailsPage = () => {
         budgetId={budgetId}
       />
 
+      <CardPaymentModal
+        isOpen={!!editingCardPayment}
+        onClose={() => setEditingCardPayment(null)}
+        editingTransaction={editingCardPayment}
+      />
+
       {/* Delete Transaction Confirmation Modal */}
       <DeleteConfirmationModal
         isOpen={!!transactionToDelete}
         onClose={handleCancelDeleteTransaction}
         onConfirm={handleConfirmDeleteTransaction}
         title="Delete transaction"
-        message={
-          transactionToDelete?.splits && transactionToDelete.splits.length > 0
-            ? `This will delete the transaction '{itemName}' and its ${transactionToDelete.splits.length} category splits. This action cannot be undone.`
-            : "Are you sure you want to delete the transaction '{itemName}'? This action cannot be undone."
-        }
+        message={getDeleteTransactionMessage(transactionToDelete)}
         itemName={transactionToDelete?.name ?? "Unnamed transaction"}
         isLoading={deleteTransactionMutation.isPending}
         loadingText="Deleting..."

@@ -12,6 +12,8 @@ import {
   updateTransaction,
   deleteTransaction,
   createCardPayment,
+  getCardPayment,
+  updateCardPayment,
   previewImportTransactions,
   commitImportTransactions,
 } from "../services/transactions";
@@ -20,7 +22,10 @@ import type {
   UpdateTransactionRequest,
   TransactionWithRelations,
 } from "@/lib/types/transaction";
-import type { CreateCardPaymentSchema } from "@/lib/api-schemas/transactions";
+import type {
+  CreateCardPaymentSchema,
+  UpdateCardPaymentSchema,
+} from "@/lib/api-schemas/transactions";
 import type { RawImportRow } from "@/lib/utils/transaction-import";
 
 export const useTransactions = (page = 1, limit = 20) => {
@@ -238,6 +243,9 @@ export const useDeleteTransaction = () => {
     onSuccess: (_, variables) => {
       // Invalidate and refetch transactions
       void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      void queryClient.invalidateQueries({ queryKey: ["allTransactions"] });
+      // Card balances change, including the other half of a card payment.
+      void queryClient.invalidateQueries({ queryKey: ["cards"] });
       // Invalidate and refetch budget transactions for the specific budget
       if (variables.budgetId) {
         void queryClient.invalidateQueries({
@@ -302,6 +310,47 @@ export const useCreateCardPayment = () => {
           queryKey: ["budgetCards", variables.budgetId],
         });
       }
+    },
+  });
+};
+
+export const useCardPayment = (id: string | undefined) =>
+  useQuery({
+    queryKey: ["transactions", "card-payment", id],
+    queryFn: () => getCardPayment(id!),
+    enabled: !!id,
+    // Always prefill the edit form from the server, never a stale cache.
+    gcTime: 0,
+    retry: false,
+  });
+
+export const useUpdateCardPayment = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      data,
+    }: {
+      id: string;
+      budgetId: string;
+      data: UpdateCardPaymentSchema;
+    }) => updateCardPayment(id, data),
+    onSuccess: (_, { budgetId }) => {
+      // Either leg's card may have changed, so refresh every card query.
+      void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      void queryClient.invalidateQueries({ queryKey: ["allTransactions"] });
+      void queryClient.invalidateQueries({ queryKey: ["cards"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["budgetTransactions", budgetId],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["budget", budgetId] });
+      void queryClient.invalidateQueries({
+        queryKey: ["budgetCategories", budgetId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["budgetCards", budgetId],
+      });
     },
   });
 };

@@ -88,6 +88,12 @@ export const createCardPaymentSchema = z.object({
   occurredAt: z.string().optional(),
 });
 
+// Editing a card payment rewrites both legs; the budget stays fixed.
+export const updateCardPaymentSchema = createCardPaymentSchema.omit({
+  budgetId: true,
+  createdAt: true,
+});
+
 // Schema for creating several transactions atomically (e.g. a receipt split
 // across multiple categories).
 export const createTransactionsBatchSchema = z.object({
@@ -142,6 +148,7 @@ export const updateTransactionSchema = updateTransactionBaseSchema.superRefine(
 export type CreateTransactionSchema = z.infer<typeof createTransactionSchema>;
 export type UpdateTransactionSchema = z.infer<typeof updateTransactionSchema>;
 export type CreateCardPaymentSchema = z.infer<typeof createCardPaymentSchema>;
+export type UpdateCardPaymentSchema = z.infer<typeof updateCardPaymentSchema>;
 export type CreateTransactionsBatchSchema = z.infer<
   typeof createTransactionsBatchSchema
 >;

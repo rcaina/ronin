@@ -3,7 +3,10 @@ import type {
   UpdateTransactionRequest,
   TransactionWithRelations,
 } from "@/lib/types/transaction";
-import type { CreateCardPaymentSchema } from "@/lib/api-schemas/transactions";
+import type {
+  CreateCardPaymentSchema,
+  UpdateCardPaymentSchema,
+} from "@/lib/api-schemas/transactions";
 import type {
   ImportPreviewRow,
   RawImportRow,
@@ -170,6 +173,37 @@ export const createCardPayment = async (
   }
 
   return result.result;
+};
+
+export interface CardPaymentDetails {
+  name: string | null;
+  description: string | null;
+  amount: number;
+  budgetId: string;
+  occurredAt: string | null;
+  fromCardId: string | null;
+  toCardId: string | null;
+}
+
+export const getCardPayment = async (
+  id: string,
+): Promise<CardPaymentDetails> => {
+  const response = await fetch(`/api/transactions/card-payment/${id}`);
+  if (!response.ok) return parseErrorResponse(response);
+  const result = (await response.json()) as { payment: CardPaymentDetails };
+  return result.payment;
+};
+
+export const updateCardPayment = async (
+  id: string,
+  data: UpdateCardPaymentSchema,
+): Promise<void> => {
+  const response = await fetch(`/api/transactions/card-payment/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!response.ok) return parseErrorResponse(response);
 };
 
 // Fetches the account's transactions as a CSV and triggers a browser

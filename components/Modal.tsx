@@ -231,7 +231,13 @@ export default function Modal({
         )}
 
         {footer && (
-          <div className="flex-shrink-0 border-t border-gray-100 px-6 py-4">
+          <div
+            className={`flex-shrink-0 border-t border-gray-100 px-6 pt-4 ${
+              variant === "sheet"
+                ? "pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4"
+                : "pb-4"
+            }`}
+          >
             {footer}
           </div>
         )}

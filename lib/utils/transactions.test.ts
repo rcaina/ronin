@@ -1,8 +1,10 @@
-import { TransactionType } from "@prisma/client";
+import { CardType, TransactionType } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import type { TransactionWithRelations } from "@/lib/types/transaction";
 import {
   ALL_TRANSACTION_TYPES,
+  getCardTransactionDisplay,
+  idsToDelete,
   isEveryTransactionType,
   matchesTransactionFilters,
   parseTransactionTypesParam,
@@ -95,5 +97,74 @@ describe("matchesTransactionFilters by type", () => {
     expect(matchesTransactionFilters(transaction(RETURN), onlyPayments)).toBe(
       false,
     );
+  });
+});
+
+describe("getCardTransactionDisplay", () => {
+  const green = { prefix: "+", colorClass: "text-green-600" };
+  const red = { prefix: "-", colorClass: "text-red-600" };
+  const neutral = { prefix: "-", colorClass: "text-gray-900" };
+
+  it.each([
+    [REGULAR, CardType.CREDIT, red],
+    [REGULAR, CardType.BUSINESS_CREDIT, red],
+    [CARD_PAYMENT, CardType.CREDIT, green],
+    [RETURN, CardType.CREDIT, green],
+    [INCOME, CardType.CREDIT, green],
+    [REGULAR, CardType.DEBIT, neutral],
+    [REGULAR, CardType.CASH, neutral],
+    [CARD_PAYMENT, CardType.DEBIT, neutral],
+    [RETURN, CardType.DEBIT, green],
+    [INCOME, CardType.BUSINESS_DEBIT, green],
+    [REGULAR, null, neutral],
+    [INCOME, undefined, green],
+  ])("%s on %s", (type, cardType, expected) => {
+    expect(getCardTransactionDisplay(type, cardType, 25)).toEqual(expected);
+  });
+
+  it("flips direction for a negative stored amount", () => {
+    expect(getCardTransactionDisplay(REGULAR, CardType.CREDIT, -25)).toEqual(
+      green,
+    );
+    expect(getCardTransactionDisplay(RETURN, CardType.CREDIT, -25)).toEqual(
+      red,
+    );
+  });
+});
+
+describe("idsToDelete", () => {
+  const rows = [
+    { id: "a", transactionType: CARD_PAYMENT, linkedTransactionId: "b" },
+    { id: "b", transactionType: CARD_PAYMENT, linkedTransactionId: "a" },
+    { id: "c", transactionType: REGULAR, linkedTransactionId: null },
+  ];
+
+  it("sends one id per card payment when both halves are selected", () => {
+    expect(idsToDelete(["b", "a", "c"], rows)).toEqual(["a", "c"]);
+  });
+
+  it("keeps a lone half", () => {
+    expect(idsToDelete(["b", "c"], rows)).toEqual(["b", "c"]);
+  });
+
+  it("pairs halves when only one side carries the link", () => {
+    const oneWay = [
+      { id: "a", transactionType: CARD_PAYMENT, linkedTransactionId: "b" },
+      { id: "b", transactionType: CARD_PAYMENT, linkedTransactionId: null },
+    ];
+    expect(idsToDelete(["b", "a"], oneWay)).toEqual(["a"]);
+    const reversed = [
+      { id: "a", transactionType: CARD_PAYMENT, linkedTransactionId: null },
+      { id: "b", transactionType: CARD_PAYMENT, linkedTransactionId: "a" },
+    ];
+    expect(idsToDelete(["b", "a"], reversed)).toEqual(["a"]);
+  });
+
+  it("sends both ids when a linked half is no longer a card payment", () => {
+    const retyped = [
+      { id: "a", transactionType: CARD_PAYMENT, linkedTransactionId: "b" },
+      { id: "b", transactionType: REGULAR, linkedTransactionId: "a" },
+    ];
+    expect(idsToDelete(["b", "a"], retyped)).toEqual(["b", "a"]);
   });
 });

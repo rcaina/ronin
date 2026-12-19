@@ -394,7 +394,8 @@ const CardDetailsPage = () => {
                 {transactions.slice(0, 10).map((transaction) => {
                   const amountDisplay = getCardTransactionDisplay(
                     transaction.transactionType,
-                    card.cardType,
+                    transaction.card?.cardType ?? card.cardType,
+                    transaction.amount,
                   );
                   return (
                     <div
