@@ -14,17 +14,19 @@ export const isMoneyIn = (transactionType: TransactionType): boolean =>
   transactionType === TransactionType.RETURN;
 
 /**
- * Sign and color for a transaction amount shown from a specific card's
- * perspective. Amounts are stored positive; direction comes from the
- * transaction type and the card it sits on:
- * - INCOME and RETURN bring money in (green, "+")
- * - CARD_PAYMENT reduces a credit card's debt (green, "+") but is money
- *   leaving the source debit/cash card (red, "-")
- * - REGULAR purchases are money out (red, "-")
+ * Sign and color for a transaction amount, by what it does to the card it
+ * sits on (`cardType` is null when it has no card):
+ * - green "+": money or credit comes back (INCOME, RETURN, and a
+ *   CARD_PAYMENT landing on a credit card)
+ * - red "-": a credit card charge, which uses up available credit
+ * - neutral "-": cash leaving a debit/cash card or no card (purchases and
+ *   the paying side of a CARD_PAYMENT)
+ * A negative stored amount flips the direction.
  */
 export const getCardTransactionDisplay = (
   transactionType: TransactionType,
-  cardType: CardType,
+  cardType: CardType | null | undefined,
+  amount = 0,
 ): TransactionAmountDisplay => {
   const isCredit =
     cardType === CardType.CREDIT || cardType === CardType.BUSINESS_CREDIT;
@@ -33,9 +35,84 @@ export const getCardTransactionDisplay = (
     isMoneyIn(transactionType) ||
     (transactionType === TransactionType.CARD_PAYMENT && isCredit);
 
-  return moneyIn
-    ? { prefix: "+", colorClass: "text-green-600" }
-    : { prefix: "-", colorClass: "text-red-600" };
+  if (moneyIn !== amount < 0) {
+    return { prefix: "+", colorClass: "text-green-600" };
+  }
+  return {
+    prefix: "-",
+    colorClass: isCredit ? "text-red-600" : "text-gray-900",
+  };
+};
+
+const CANNOT_UNDO = "This action cannot be undone.";
+
+/** Delete confirmation copy for one transaction; the modal fills in `{itemName}`. */
+export const getDeleteTransactionMessage = (
+  transaction?: Pick<
+    TransactionWithRelations,
+    "transactionType" | "splits"
+  > | null,
+): string => {
+  if (transaction?.transactionType === TransactionType.CARD_PAYMENT) {
+    return `This will delete the card payment '{itemName}' from both cards. ${CANNOT_UNDO}`;
+  }
+  const splitCount = transaction?.splits?.length ?? 0;
+  return splitCount > 0
+    ? `This will delete the transaction '{itemName}' and its ${splitCount} category splits. ${CANNOT_UNDO}`
+    : `Are you sure you want to delete the transaction '{itemName}'? ${CANNOT_UNDO}`;
+};
+
+/** Bulk delete confirmation copy; warns when a selected card payment takes its other card's side with it. */
+export const getBulkDeleteMessage = (
+  selectedIds: Iterable<string>,
+  transactions: Array<Pick<TransactionWithRelations, "id" | "transactionType">>,
+): string => {
+  const selected = new Set(selectedIds);
+  const hasCardPayment = transactions.some(
+    (t) =>
+      selected.has(t.id) && t.transactionType === TransactionType.CARD_PAYMENT,
+  );
+  return `Are you sure you want to delete {itemName}?${
+    hasCardPayment ? " Card payments are also deleted from the other card." : ""
+  } ${CANNOT_UNDO}`;
+};
+
+/** Ids to send for a bulk delete: one per card payment, since deleting either half removes both. */
+export const idsToDelete = (
+  selectedIds: Iterable<string>,
+  transactions: Array<
+    Pick<
+      TransactionWithRelations,
+      "id" | "transactionType" | "linkedTransactionId"
+    >
+  >,
+): string[] => {
+  const selected = new Set(selectedIds);
+  // The server cascades only between two card payments, so a half of another type stays its own id.
+  const cardPaymentIds = new Set(
+    transactions
+      .filter((t) => t.transactionType === TransactionType.CARD_PAYMENT)
+      .map((t) => t.id),
+  );
+  // Pair halves by a link on either side, since older payments may carry only one.
+  const partnerOf = new Map<string, string>();
+  for (const t of transactions) {
+    const partnerId = t.linkedTransactionId;
+    if (
+      partnerId &&
+      cardPaymentIds.has(t.id) &&
+      cardPaymentIds.has(partnerId) &&
+      selected.has(t.id) &&
+      selected.has(partnerId)
+    ) {
+      partnerOf.set(t.id, partnerId);
+      partnerOf.set(partnerId, t.id);
+    }
+  }
+  return [...selected].filter((id) => {
+    const partnerId = partnerOf.get(id);
+    return !partnerId || id < partnerId;
+  });
 };
 
 /**

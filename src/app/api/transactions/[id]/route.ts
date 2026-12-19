@@ -2,11 +2,12 @@ import { withUser } from "@/lib/middleware/withUser";
 import { withUserErrorHandling } from "@/lib/middleware/withUserErrorHandling";
 import prisma from "@/lib/prisma";
 import {
+  cardPaymentPartnerWhere,
   deleteTransaction,
   updateTransaction,
 } from "@/lib/api-services/transactions";
 import { updateTransactionSchema } from "@/lib/api-schemas/transactions";
-import { type User } from "@prisma/client";
+import { type User, TransactionType } from "@prisma/client";
 import { type NextRequest, NextResponse } from "next/server";
 import {
   ensureTransactionAccountOwnership,
@@ -106,13 +107,28 @@ export const DELETE = withUser({
 
       const existing = await prisma.transaction.findFirst({
         where: { id, accountId: user.accountId, deleted: null },
-        select: { budgetId: true },
+        select: {
+          id: true,
+          budgetId: true,
+          transactionType: true,
+          linkedTransactionId: true,
+        },
       });
-      if (
-        existing &&
-        (await isBudgetWriteLocked(prisma, user.accountId, existing.budgetId))
-      ) {
-        return paymentRequired(BUDGET_LOCKED_REASON);
+      // Deleting a card payment deletes its other leg too, so both budgets must be writable.
+      const partners =
+        existing?.transactionType === TransactionType.CARD_PAYMENT
+          ? await prisma.transaction.findMany({
+              where: cardPaymentPartnerWhere(user.accountId, existing),
+              select: { budgetId: true },
+            })
+          : [];
+      const budgetIds = new Set(
+        [existing, ...partners].flatMap((t) => (t ? [t.budgetId] : [])),
+      );
+      for (const budgetId of budgetIds) {
+        if (await isBudgetWriteLocked(prisma, user.accountId, budgetId)) {
+          return paymentRequired(BUDGET_LOCKED_REASON);
+        }
       }
 
       return await prisma.$transaction(async (tx) => {

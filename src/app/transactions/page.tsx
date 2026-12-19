@@ -39,6 +39,7 @@ import {
 import PageHeader from "@/components/PageHeader";
 import ScheduledToggle from "@/components/ScheduledToggle";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
+import { CardPaymentModal } from "@/components/transactions/CardPaymentModal";
 import SwipeableRow from "@/components/SwipeableRow";
 import DescriptionTooltip from "@/components/DescriptionTooltip";
 import MissingDateWarning from "@/components/transactions/MissingDateWarning";
@@ -75,6 +76,10 @@ import {
   SPLIT_BADGE_CLASSES,
   getSplitBadgeLabel,
   RECURRING_BADGE_CLASSES,
+  getCardTransactionDisplay,
+  idsToDelete,
+  getDeleteTransactionMessage,
+  getBulkDeleteMessage,
 } from "@/lib/utils/transactions";
 import { useScheduledCutoff } from "@/lib/utils/hooks";
 import { isScheduled } from "@/lib/utils/scheduled";
@@ -204,6 +209,8 @@ const TransactionsPageContent = () => {
     string | null
   >(null);
   const [editingModalTransaction, setEditingModalTransaction] =
+    useState<TransactionWithRelations | null>(null);
+  const [editingCardPayment, setEditingCardPayment] =
     useState<TransactionWithRelations | null>(null);
   const [transactionToDelete, setTransactionToDelete] =
     useState<TransactionWithRelations | null>(null);
@@ -442,11 +449,8 @@ const TransactionsPageContent = () => {
   };
 
   const handleEditTransaction = (transaction: TransactionWithRelations) => {
-    // Check if this is a card payment transaction
     if (transaction.transactionType === "CARD_PAYMENT") {
-      toast.error(
-        "Card payment transactions cannot be edited. Please delete and recreate if needed.",
-      );
+      setEditingCardPayment(transaction);
       return;
     }
     // Split transactions aren't safe to edit inline (it could corrupt the
@@ -543,7 +547,10 @@ const TransactionsPageContent = () => {
 
   const handleConfirmBulkDelete = async () => {
     try {
-      const deletePromises = Array.from(selectedTransactions).map((id) => {
+      const deletePromises = idsToDelete(
+        selectedTransactions,
+        transactions,
+      ).map((id) => {
         const transaction = transactions.find((t) => t.id === id);
         return deleteTransactionMutation.mutateAsync({
           id,
@@ -912,6 +919,11 @@ const TransactionsPageContent = () => {
                     }
 
                     const hasSplits = (transaction.splits?.length ?? 0) > 0;
+                    const amountDisplay = getCardTransactionDisplay(
+                      transaction.transactionType,
+                      transaction.card?.cardType,
+                      transaction.amount,
+                    );
                     const isSplitExpanded = expandedSplitIds.has(
                       transaction.id,
                     );
@@ -1076,18 +1088,9 @@ const TransactionsPageContent = () => {
 
                             <div className="text-right">
                               <div
-                                className={`text-sm font-semibold tabular-nums ${
-                                  transaction.transactionType === "RETURN" ||
-                                  transaction.transactionType === "INCOME" ||
-                                  transaction.amount < 0
-                                    ? "text-green-600" // Money coming in shows green
-                                    : "text-gray-900"
-                                }`}
+                                className={`text-sm font-semibold tabular-nums ${amountDisplay.colorClass}`}
                               >
-                                {transaction.transactionType === "RETURN" ||
-                                transaction.transactionType === "INCOME"
-                                  ? "+"
-                                  : ""}
+                                {amountDisplay.prefix}
                                 {formatCurrency(Math.abs(transaction.amount))}
                               </div>
                               <div className="text-xs capitalize text-gray-500">
@@ -1176,17 +1179,19 @@ const TransactionsPageContent = () => {
         </div>
       </div>
 
+      <CardPaymentModal
+        isOpen={!!editingCardPayment}
+        onClose={() => setEditingCardPayment(null)}
+        editingTransaction={editingCardPayment}
+      />
+
       {/* Delete Confirmation Modal */}
       <DeleteConfirmationModal
         isOpen={!!transactionToDelete}
         onClose={handleCancelDelete}
         onConfirm={handleConfirmDelete}
         title="Delete transaction"
-        message={
-          transactionToDelete?.splits && transactionToDelete.splits.length > 0
-            ? `This will delete the transaction '{itemName}' and its ${transactionToDelete.splits.length} category splits. This action cannot be undone.`
-            : "Are you sure you want to delete the transaction '{itemName}'? This action cannot be undone."
-        }
+        message={getDeleteTransactionMessage(transactionToDelete)}
         itemName={transactionToDelete?.name ?? "Unnamed transaction"}
         isLoading={deleteTransactionMutation.isPending}
         loadingText="Deleting..."
@@ -1200,7 +1205,7 @@ const TransactionsPageContent = () => {
         onClose={handleCancelBulkDelete}
         onConfirm={handleConfirmBulkDelete}
         title="Delete multiple transactions"
-        message="Are you sure you want to delete {itemName}? This action cannot be undone."
+        message={getBulkDeleteMessage(selectedTransactions, transactions)}
         itemName={`${selectedTransactions.size} selected transaction${selectedTransactions.size !== 1 ? "s" : ""}`}
         isLoading={deleteTransactionMutation.isPending}
         loadingText="Deleting..."

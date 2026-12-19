@@ -1,4 +1,4 @@
-import type { Budget, Category, Transaction } from "@prisma/client";
+import type { Budget, CardType, Category, Transaction } from "@prisma/client";
 import { useSession } from "next-auth/react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { TransactionSplitWithCategory } from "@/lib/types/transaction";
@@ -7,6 +7,7 @@ type BudgetTransaction = Transaction & {
   category: Category | null;
   Budget: Budget;
   splits: TransactionSplitWithCategory[];
+  card: { cardType: CardType } | null;
 };
 
 const getBudgetTransactions = async (

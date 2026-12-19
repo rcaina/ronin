@@ -1,16 +1,20 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
-import { X } from "lucide-react";
+import { useState, useEffect, useId, useMemo } from "react";
+import { toast } from "react-hot-toast";
 import { useCards } from "@/lib/data-hooks/cards/useCards";
 import { useActiveBudgets } from "@/lib/data-hooks/budgets/useBudgets";
 import { findContinuousBudgetId } from "@/lib/utils/budget-month";
-import { useCreateCardPayment } from "@/lib/data-hooks/transactions/useTransactions";
+import {
+  useCardPayment,
+  useCreateCardPayment,
+  useUpdateCardPayment,
+} from "@/lib/data-hooks/transactions/useTransactions";
 import type { TransactionWithRelations } from "@/lib/types/transaction";
-import { useLockBodyScroll } from "@/lib/utils/hooks";
-import { isDebitCard } from "@/lib/utils/cards";
+import { CARD_TYPE_LABELS, isDebitCard } from "@/lib/utils/cards";
 
 import Button from "@/components/Button";
+import Modal from "@/components/Modal";
 import { CardType } from "@prisma/client";
 
 interface CardPaymentModalProps {
@@ -21,6 +25,15 @@ interface CardPaymentModalProps {
   currentCardId?: string; // Optional current card ID to pre-select
   budgetId?: string;
 }
+
+const emptyForm = {
+  name: "",
+  description: "",
+  amount: "",
+  budgetId: "",
+  fromCardId: "",
+  toCardId: "",
+};
 
 export function CardPaymentModal({
   isOpen,
@@ -33,15 +46,13 @@ export function CardPaymentModal({
   const { data: allCards = [] } = useCards();
   const { data: budgets = [] } = useActiveBudgets();
   const createCardPaymentMutation = useCreateCardPayment();
+  const updateCardPaymentMutation = useUpdateCardPayment();
+  const { data: editingPayment, error: editingPaymentError } = useCardPayment(
+    isOpen ? editingTransaction?.id : undefined,
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formData, setFormData] = useState({
-    name: "",
-    description: "",
-    amount: "",
-    budgetId: "",
-    fromCardId: "",
-    toCardId: "",
-  });
+  const fieldId = useId();
+  const [formData, setFormData] = useState(emptyForm);
 
   // Both cards must be on the payment's budget, or the API refuses them.
   const cards = useMemo(
@@ -61,16 +72,19 @@ export function CardPaymentModal({
 
   const currentCardBudgetId = currentCard?.budgetId ?? undefined;
 
-  // Initialize form data when editing
   useEffect(() => {
     if (editingTransaction) {
+      if (!editingPayment) {
+        setFormData(emptyForm);
+        return;
+      }
       setFormData({
-        name: editingTransaction.name ?? "",
-        description: editingTransaction.description ?? "",
-        amount: Math.abs(editingTransaction.amount).toString(),
-        budgetId: editingTransaction.budgetId,
-        fromCardId: editingTransaction.cardId ?? "",
-        toCardId: "", // We'll need to find the linked transaction to get this
+        name: editingPayment.name ?? "",
+        description: editingPayment.description ?? "",
+        amount: Math.abs(editingPayment.amount).toString(),
+        budgetId: editingPayment.budgetId,
+        fromCardId: editingPayment.fromCardId ?? "",
+        toCardId: editingPayment.toCardId ?? "",
       });
     } else {
       const isCredit =
@@ -88,6 +102,7 @@ export function CardPaymentModal({
     }
   }, [
     editingTransaction,
+    editingPayment,
     currentCardId,
     currentCardType,
     currentCardBudgetId,
@@ -109,34 +124,35 @@ export function CardPaymentModal({
     }
   }, [budgets, editingTransaction, budgetId, formData.budgetId]);
 
-  useLockBodyScroll(isOpen);
-
-  if (!isOpen) return null;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
 
     try {
-      await createCardPaymentMutation.mutateAsync({
-        ...formData,
-        amount: Math.abs(parseFloat(formData.amount)),
-      });
+      const amount = Math.abs(parseFloat(formData.amount));
+      if (editingTransaction) {
+        const { budgetId: paymentBudgetId, ...data } = formData;
+        await updateCardPaymentMutation.mutateAsync({
+          id: editingTransaction.id,
+          budgetId: paymentBudgetId,
+          data: { ...data, amount },
+        });
+        toast.success("Card payment updated");
+      } else {
+        await createCardPaymentMutation.mutateAsync({ ...formData, amount });
+        toast.success("Card payment created");
+      }
 
-      // Reset form and close modal
-      setFormData({
-        name: "",
-        description: "",
-        amount: "",
-        budgetId: "",
-        fromCardId: "",
-        toCardId: "",
-      });
+      setFormData(emptyForm);
       onClose();
       onSuccess?.();
     } catch (error) {
-      console.error("Error creating card payment:", error);
-      alert("Failed to create card payment. Please try again.");
+      console.error("Error saving card payment:", error);
+      toast.error(
+        editingTransaction && error instanceof Error
+          ? error.message
+          : "Failed to create card payment. Please try again.",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -157,160 +173,181 @@ export function CardPaymentModal({
       card.cardType === CardType.BUSINESS_CREDIT,
   );
 
+  const isPending =
+    isSubmitting ||
+    createCardPaymentMutation.isPending ||
+    updateCardPaymentMutation.isPending;
+  const labelClass = "mb-1 block text-xs font-medium text-gray-500";
+  const fieldClass =
+    "min-h-11 w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary";
+  const cardLabel = (card: (typeof cards)[number]) =>
+    `${card.name} · ${CARD_TYPE_LABELS[card.cardType]} · ${card.user.name}`;
+
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-primary-950/40 p-4 backdrop-blur-sm">
-      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-xl border bg-surface-card p-6 shadow-sm">
-        <div className="mb-6 flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-gray-900">
-            {editingTransaction ? "Edit card payment" : "Pay credit card"}
-          </h3>
-          <button
-            aria-label="Close"
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      variant="sheet"
+      title={editingTransaction ? "Edit card payment" : "Pay credit card"}
+      footer={
+        <div className="flex gap-3">
+          <Button
+            type="button"
+            variant="outline"
             onClick={onClose}
-            className="tap-target rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+            disabled={isPending}
+            className="flex-1"
           >
-            <X className="h-5 w-5" />
-          </button>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form={`${fieldId}-form`}
+            isLoading={isPending}
+            disabled={
+              isPending ||
+              (!!editingTransaction && !editingPayment) ||
+              !formData.amount ||
+              !formData.budgetId ||
+              !formData.fromCardId ||
+              !formData.toCardId
+            }
+            className="flex-1"
+          >
+            {editingTransaction ? "Save payment" : "Pay card"}
+          </Button>
+        </div>
+      }
+    >
+      {editingTransaction && editingPaymentError && (
+        <p className="mb-4 text-sm text-red-600">
+          {editingPaymentError.message}
+        </p>
+      )}
+      {editingTransaction && !editingPayment && !editingPaymentError && (
+        <p className="mb-4 text-sm text-gray-500">Loading payment…</p>
+      )}
+
+      <form
+        id={`${fieldId}-form`}
+        onSubmit={(e) => void handleSubmit(e)}
+        className="space-y-4"
+      >
+        <div>
+          <label htmlFor={`${fieldId}-amount`} className={labelClass}>
+            Amount
+          </label>
+          <input
+            id={`${fieldId}-amount`}
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            min="0.01"
+            required
+            value={formData.amount}
+            onChange={(e) => handleInputChange("amount", e.target.value)}
+            placeholder="0.00"
+            className={`${fieldClass} tabular-nums`}
+          />
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {!budgetId && !editingTransaction?.budgetId && (
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              Payment Name (Optional)
-            </label>
-            <input
-              type="text"
-              value={formData.name}
-              onChange={(e) => handleInputChange("name", e.target.value)}
-              placeholder="e.g., Credit Card Payment"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              Description (Optional)
-            </label>
-            <textarea
-              value={formData.description}
-              onChange={(e) => handleInputChange("description", e.target.value)}
-              placeholder="e.g., Monthly payment for Chase card"
-              rows={3}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              Payment Amount *
-            </label>
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              required
-              value={formData.amount}
-              onChange={(e) => handleInputChange("amount", e.target.value)}
-              placeholder="0.00"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
-            />
-          </div>
-
-          {!budgetId && !editingTransaction?.budgetId && (
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                Budget *
-              </label>
-
-              <select
-                value={formData.budgetId}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    budgetId: e.target.value,
-                    fromCardId: "",
-                    toCardId: "",
-                  }))
-                }
-                required
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
-              >
-                <option value="">Select a budget</option>
-                {budgets.map((budget) => (
-                  <option key={budget.id} value={budget.id}>
-                    {budget.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              From (Debit/Cash Card) *
+            <label htmlFor={`${fieldId}-budget`} className={labelClass}>
+              Budget
             </label>
             <select
-              value={formData.fromCardId}
-              onChange={(e) => handleInputChange("fromCardId", e.target.value)}
-              required
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
-            >
-              <option value="">Select source card</option>
-              {debitCards.map((card) => (
-                <option key={card.id} value={card.id}>
-                  {card.name} ({card.cardType}) - {card.user.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              To (Credit Card) *
-            </label>
-            <select
-              value={formData.toCardId}
-              onChange={(e) => handleInputChange("toCardId", e.target.value)}
-              required
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
-            >
-              <option value="">Select destination card</option>
-              {creditCards.map((card) => (
-                <option key={card.id} value={card.id}>
-                  {card.name} ({card.cardType}) - {card.user.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex gap-2 pt-4">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="flex-1"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              isLoading={isSubmitting || createCardPaymentMutation.isPending}
-              disabled={
-                isSubmitting ||
-                createCardPaymentMutation.isPending ||
-                !formData.amount ||
-                !formData.budgetId ||
-                !formData.fromCardId ||
-                !formData.toCardId
+              id={`${fieldId}-budget`}
+              value={formData.budgetId}
+              onChange={(e) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  budgetId: e.target.value,
+                  fromCardId: "",
+                  toCardId: "",
+                }))
               }
-              className="flex-1"
+              required
+              className={fieldClass}
             >
-              {editingTransaction ? "Update payment" : "Create payment"}
-            </Button>
+              <option value="">Select a budget</option>
+              {budgets.map((budget) => (
+                <option key={budget.id} value={budget.id}>
+                  {budget.name}
+                </option>
+              ))}
+            </select>
           </div>
-        </form>
-      </div>
-    </div>
+        )}
+
+        <div>
+          <label htmlFor={`${fieldId}-from`} className={labelClass}>
+            Pay from (debit or cash)
+          </label>
+          <select
+            id={`${fieldId}-from`}
+            value={formData.fromCardId}
+            onChange={(e) => handleInputChange("fromCardId", e.target.value)}
+            required
+            className={fieldClass}
+          >
+            <option value="">Select a card</option>
+            {debitCards.map((card) => (
+              <option key={card.id} value={card.id}>
+                {cardLabel(card)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor={`${fieldId}-to`} className={labelClass}>
+            Credit card to pay
+          </label>
+          <select
+            id={`${fieldId}-to`}
+            value={formData.toCardId}
+            onChange={(e) => handleInputChange("toCardId", e.target.value)}
+            required
+            className={fieldClass}
+          >
+            <option value="">Select a card</option>
+            {creditCards.map((card) => (
+              <option key={card.id} value={card.id}>
+                {cardLabel(card)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor={`${fieldId}-name`} className={labelClass}>
+            Name (optional)
+          </label>
+          <input
+            id={`${fieldId}-name`}
+            type="text"
+            value={formData.name}
+            onChange={(e) => handleInputChange("name", e.target.value)}
+            placeholder="e.g. Credit card payment"
+            className={fieldClass}
+          />
+        </div>
+
+        <div>
+          <label htmlFor={`${fieldId}-description`} className={labelClass}>
+            Description (optional)
+          </label>
+          <textarea
+            id={`${fieldId}-description`}
+            value={formData.description}
+            onChange={(e) => handleInputChange("description", e.target.value)}
+            placeholder="e.g. Monthly payment for Chase card"
+            rows={2}
+            className={fieldClass}
+          />
+        </div>
+      </form>
+    </Modal>
   );
 }

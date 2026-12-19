@@ -53,6 +53,7 @@ import {
   SPLIT_BADGE_CLASSES,
   getSplitBadgeLabel,
   isMoneyIn,
+  getDeleteTransactionMessage,
 } from "@/lib/utils/transactions";
 import { useBudgetDetailStats } from "@/lib/data-hooks/budgets/useBudgetStats";
 import { useBudgetHeader } from "../../../../components/budgets/BudgetHeaderContext";
@@ -114,6 +115,8 @@ const BudgetDetailsPage = () => {
     string | null
   >(null);
   const [editingSplitTransaction, setEditingSplitTransaction] =
+    useState<TransactionWithRelations | null>(null);
+  const [editingCardPayment, setEditingCardPayment] =
     useState<TransactionWithRelations | null>(null);
   const [transactionToDelete, setTransactionToDelete] =
     useState<TransactionWithRelations | null>(null);
@@ -352,11 +355,8 @@ const BudgetDetailsPage = () => {
   };
 
   const handleEditTransaction = (transaction: TransactionWithRelations) => {
-    // Card payment transactions cannot be edited inline
     if (transaction.transactionType === TransactionType.CARD_PAYMENT) {
-      toast.error(
-        "Card payment transactions cannot be edited. Please delete and recreate if needed.",
-      );
+      setEditingCardPayment(transaction);
       return;
     }
     // Split transactions aren't safe to edit inline (it could corrupt the
@@ -1265,16 +1265,18 @@ const BudgetDetailsPage = () => {
         />
       )}
 
+      <CardPaymentModal
+        isOpen={!!editingCardPayment}
+        onClose={() => setEditingCardPayment(null)}
+        editingTransaction={editingCardPayment}
+      />
+
       <DeleteConfirmationModal
         isOpen={!!transactionToDelete}
         onClose={() => setTransactionToDelete(null)}
         onConfirm={handleConfirmDelete}
         title="Delete transaction"
-        message={
-          transactionToDelete?.splits && transactionToDelete.splits.length > 0
-            ? `This will delete the transaction '{itemName}' and its ${transactionToDelete.splits.length} category splits. This action cannot be undone.`
-            : "Are you sure you want to delete the transaction '{itemName}'? This action cannot be undone."
-        }
+        message={getDeleteTransactionMessage(transactionToDelete)}
         itemName={transactionToDelete?.name ?? "Unnamed transaction"}
         isLoading={deleteTransactionMutation.isPending}
         loadingText="Deleting..."
