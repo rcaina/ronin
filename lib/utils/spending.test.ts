@@ -291,6 +291,16 @@ describe("split/plain consistency", () => {
 });
 
 describe("flattenBudgetTransactions", () => {
+  it("leaves out income split into a category, which funds it rather than spends", () => {
+    const income = tx(TransactionType.INCOME, 50, { id: "birthday" });
+    const budget = {
+      categories: [
+        { transactions: [], transactionSplits: [split(50, income)] },
+      ],
+    };
+    expect(flattenBudgetTransactions([budget])).toHaveLength(0);
+  });
+
   it("counts a split parent exactly once when it spans three categories", () => {
     const parent = tx(TransactionType.REGULAR, 90, { id: "shared-parent" });
     const budget = {

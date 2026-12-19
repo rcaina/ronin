@@ -283,11 +283,11 @@ export default function IncomePage() {
                     >
                       <div className="group flex items-center justify-between p-3 transition-colors duration-200 hover:bg-surface sm:p-4">
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center space-x-2">
-                            <span className="text-sm font-medium text-gray-900">
+                          <div className="flex min-w-0 items-center space-x-2">
+                            <span className="min-w-0 truncate text-sm font-medium text-gray-900">
                               {transaction.name ?? "Unnamed income"}
                             </span>
-                            <span className="inline-flex items-center rounded-full bg-accent px-2 py-1 text-xs font-medium text-primary">
+                            <span className="inline-flex min-w-0 max-w-[50%] items-center truncate rounded-full bg-accent px-2 py-1 text-xs font-medium text-primary">
                               {transaction.splits?.length
                                 ? getIncomeFundsLabel(transaction.splits)
                                 : "Income"}

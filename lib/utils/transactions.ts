@@ -78,6 +78,12 @@ export const getDeleteTransactionMessage = (
     return `This will delete the ${getCardPaymentLabel(transaction).toLowerCase()} '{itemName}' from both cards. ${CANNOT_UNDO}`;
   }
   const splitCount = transaction?.splits?.length ?? 0;
+  if (
+    splitCount > 0 &&
+    transaction?.transactionType === TransactionType.INCOME
+  ) {
+    return `This will delete the income '{itemName}' and take it out of the categories it funds. ${CANNOT_UNDO}`;
+  }
   return splitCount > 0
     ? `This will delete the transaction '{itemName}' and its ${splitCount} category splits. ${CANNOT_UNDO}`
     : `Are you sure you want to delete the transaction '{itemName}'? ${CANNOT_UNDO}`;

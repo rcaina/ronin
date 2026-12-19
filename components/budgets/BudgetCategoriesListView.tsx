@@ -290,7 +290,7 @@ export default function BudgetCategoriesListView({
                                       )}
                                       {funded > 0 && (
                                         <span>
-                                          Income: +{formatCurrency(funded)}
+                                          Funded: +{formatCurrency(funded)}
                                         </span>
                                       )}
                                       <span

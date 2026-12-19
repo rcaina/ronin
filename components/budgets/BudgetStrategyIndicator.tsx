@@ -5,7 +5,7 @@ import { Target, PieChart, CheckCircle2, AlertTriangle } from "lucide-react";
 import type { BudgetWithRelations } from "@/lib/types/budget";
 import { formatCurrency, roundToCents } from "@/lib/utils";
 import {
-  calculateCategoryFunding,
+  calculateCategoryPlanned,
   calculateCategorySpent,
 } from "@/lib/utils/spending";
 import { calculateReadyToAssign } from "@/lib/utils/budget-month";
@@ -38,7 +38,7 @@ const groupTotals = (budget: BudgetWithRelations, group: CategoryType) => {
   );
   return {
     allocated: roundToCents(
-      categories.reduce((sum, c) => sum + (c.allocatedAmount ?? 0), 0),
+      categories.reduce((sum, c) => sum + calculateCategoryPlanned(c), 0),
     ),
     spent: roundToCents(
       categories.reduce((sum, c) => sum + calculateCategorySpent(c), 0),
@@ -82,8 +82,7 @@ export default function BudgetStrategyIndicator({
     // Tagged income is already assigned, so Income - Allocated = Ready to assign.
     const totalAllocated = roundToCents(
       (budget.categories ?? []).reduce(
-        (sum, c) =>
-          sum + (c.allocatedAmount ?? 0) + calculateCategoryFunding(c),
+        (sum, c) => sum + calculateCategoryPlanned(c),
         0,
       ),
     );

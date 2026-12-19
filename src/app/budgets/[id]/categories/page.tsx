@@ -35,6 +35,7 @@ import { formatCurrency, roundToCents } from "@/lib/utils";
 import { isDebitCard } from "@/lib/utils/cards";
 import {
   calculateCategoryAvailable,
+  calculateCategoryPlanned,
   calculateCategorySpent,
   getCategoryStatus,
 } from "@/lib/utils/spending";
@@ -328,12 +329,12 @@ const BudgetCategoriesPage = () => {
 
     // 1. All Categories by Allocated Amount (Pie Chart)
     const allCategoriesData = budget.categories
-      .filter((cat) => (cat.allocatedAmount ?? 0) > 0)
+      .filter((cat) => calculateCategoryPlanned(cat) > 0)
       .map((cat) => ({
         name:
           cat.name.length > 12 ? cat.name.substring(0, 12) + "..." : cat.name,
         fullName: cat.name,
-        value: cat.allocatedAmount ?? 0,
+        value: calculateCategoryPlanned(cat),
         color: getGroupColor(cat.group),
       }))
       .sort((a, b) => b.value - a.value);
@@ -341,7 +342,7 @@ const BudgetCategoriesPage = () => {
     // 2. Wants/Needs/Investments Allocation (Pie Chart)
     const groupAllocationMap = new Map<CategoryType, number>();
     budget.categories.forEach((cat) => {
-      const allocated = cat.allocatedAmount ?? 0;
+      const allocated = calculateCategoryPlanned(cat);
       const group = cat.group;
       const current = groupAllocationMap.get(group) ?? 0;
       groupAllocationMap.set(group, current + allocated);
@@ -372,7 +373,7 @@ const BudgetCategoriesPage = () => {
     >();
 
     budget.categories.forEach((cat) => {
-      const allocated = cat.allocatedAmount ?? 0;
+      const allocated = calculateCategoryPlanned(cat);
       const totalSpent = roundToCents(calculateCategorySpent(cat));
 
       const group = cat.group;

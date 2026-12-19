@@ -18,7 +18,10 @@ import type { Card } from "@/lib/types/card";
 import Button from "../Button";
 import DateInput from "../DateInput";
 import { formatCurrency } from "@/lib/utils";
-import { getSplitBadgeLabel } from "@/lib/utils/transactions";
+import {
+  getIncomeFundsLabel,
+  getSplitBadgeLabel,
+} from "@/lib/utils/transactions";
 import { calculateCategoryAvailable } from "@/lib/utils/spending";
 import { monthOfDateInput } from "@/lib/utils/budget-month";
 import { CategoryType, TransactionType } from "@prisma/client";
@@ -141,8 +144,10 @@ export default function InlineTransactionEdit({
               {transaction.name ?? "Unnamed transaction"}
             </p>
             <p className="text-xs text-gray-500">
-              {getSplitBadgeLabel(transaction.splits.length)} ·{" "}
-              {formatCurrency(Math.abs(transaction.amount))}
+              {transaction.transactionType === "INCOME"
+                ? getIncomeFundsLabel(transaction.splits)
+                : getSplitBadgeLabel(transaction.splits.length)}{" "}
+              · {formatCurrency(Math.abs(transaction.amount))}
             </p>
           </div>
         </div>

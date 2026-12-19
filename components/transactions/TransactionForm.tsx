@@ -289,8 +289,9 @@ export default function TransactionForm({
   const isIncomeTransaction = watchedTransactionType === TransactionType.INCOME;
 
   // A recurring template stores a plain categoryId, which income can't carry.
-  const canMakeRecurring =
-    !isEditing && !isSplitMode && !(isIncomeTransaction && !!watchedCategoryId);
+  const recurringBlockedByFunding = isIncomeTransaction && !!watchedCategoryId;
+  const showRecurring = !isEditing && !isSplitMode;
+  const canMakeRecurring = showRecurring && !recurringBlockedByFunding;
 
   // Set form values when editing
   useEffect(() => {
@@ -571,7 +572,8 @@ export default function TransactionForm({
                 amount: roundToCents(Math.abs(parseFloat(data.amount))),
               },
             ]
-          : isEditing
+          : // Clear tags only when the form loaded some, never ones it didn't see.
+            transaction?.splits?.length
             ? []
             : undefined
         : isSplitMode && isSplitAllocationValid
@@ -1005,7 +1007,9 @@ export default function TransactionForm({
                         remainingAmount < 0 ? "text-red-600" : "text-gray-500"
                       }`}
                     >
-                      Stays in the budget {formatCurrency(remainingAmount)}
+                      {remainingAmount < 0
+                        ? `Over by ${formatCurrency(Math.abs(remainingAmount))}`
+                        : `Stays in the budget ${formatCurrency(remainingAmount)}`}
                     </span>
                   ) : (
                     <span
@@ -1039,13 +1043,11 @@ export default function TransactionForm({
                   className={`w-full rounded-md border px-3 py-2 text-sm focus:outline-none focus:ring-1 ${
                     errors.categoryId
                       ? "border-red-300 focus:border-red-500 focus:ring-red-500"
-                      : !selectedBudgetId && !isIncomeTransaction
+                      : !selectedBudgetId
                         ? "cursor-not-allowed border-gray-300 bg-gray-100 text-gray-500"
                         : "border-gray-300 focus:border-secondary focus:ring-secondary"
                   }`}
-                  disabled={
-                    isPending || (!selectedBudgetId && !isIncomeTransaction)
-                  }
+                  disabled={isPending || !selectedBudgetId}
                 >
                   <option value="">
                     {!selectedBudgetId
@@ -1202,7 +1204,7 @@ export default function TransactionForm({
         {/* Make recurring — creates a RecurringTransaction template instead
             of a one-off transaction. Only offered when creating (not
             editing) and outside split mode (see canMakeRecurring). */}
-        {canMakeRecurring && (
+        {showRecurring && (
           <div className="rounded-xl border border-gray-200 bg-surface p-3">
             <div className="flex items-center justify-between gap-2">
               <label className="flex min-h-[44px] flex-1 cursor-pointer items-center gap-2 text-sm font-medium text-gray-700">
@@ -1210,12 +1212,14 @@ export default function TransactionForm({
                 <span>Make this a recurring transaction</span>
               </label>
               {isPremium ? (
-                <span className="relative inline-flex h-6 w-11 flex-shrink-0 items-center">
+                <span
+                  className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center ${recurringBlockedByFunding ? "opacity-50" : ""}`}
+                >
                   <input
                     type="checkbox"
                     checked={isRecurring}
                     onChange={(e) => handleToggleRecurring(e.target.checked)}
-                    disabled={isPending}
+                    disabled={isPending || recurringBlockedByFunding}
                     aria-label="Make this a recurring transaction"
                     className="peer sr-only"
                   />
@@ -1233,6 +1237,12 @@ export default function TransactionForm({
                 </button>
               )}
             </div>
+            {recurringBlockedByFunding && (
+              <p className="text-xs text-gray-500">
+                Recurring income can&apos;t fund a category yet. Clear the
+                category to repeat it.
+              </p>
+            )}
 
             {isRecurring && (
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">

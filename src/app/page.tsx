@@ -654,12 +654,12 @@ export default function HomePage() {
                             key={transaction.id}
                             className="flex items-center justify-between py-3"
                           >
-                            <div className="flex items-center gap-2">
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-secondary/10">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-secondary/10">
                                 <Receipt className="h-3.5 w-3.5 text-secondary-600" />
                               </div>
-                              <div>
-                                <p className="text-xs font-medium text-gray-900 sm:text-sm">
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-medium text-gray-900 sm:text-sm">
                                   {transaction.name ?? "Unnamed transaction"}
                                 </p>
                                 <p className="flex items-center gap-1 text-xs text-gray-500">
@@ -667,7 +667,7 @@ export default function HomePage() {
                                   transaction.splits.length > 0 ? (
                                     <span
                                       className={cn(
-                                        "inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                                        "inline-flex min-w-0 items-center truncate rounded-full px-1.5 py-0.5 text-[10px] font-medium",
                                         SPLIT_BADGE_CLASSES,
                                       )}
                                     >

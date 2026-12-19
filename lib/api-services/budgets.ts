@@ -25,7 +25,7 @@ import type {
   createBudgetWithCardsSchema,
 } from "../api-schemas/budgets";
 import { accountTemplates } from "./categories";
-import { splitsInclude } from "./transactions";
+import { notSplitSpendingWhere, splitsInclude } from "./transactions";
 import { createCard as createCardService, resolveDefaultCard } from "./cards";
 import {
   calculateCardFinancials,
@@ -67,14 +67,6 @@ import {
   type DateWindow,
 } from "../utils/spending";
 import { notScheduledWhere, toStoredDate } from "../utils/scheduled";
-
-/**
- * Budget-level transactions: drops split purchases, which are category spending.
- * Split income stays; its splits only tag categories it funds.
- */
-export const notSplitSpendingWhere = {
-  OR: [{ splits: { none: {} } }, { transactionType: TransactionType.INCOME }],
-} satisfies Prisma.TransactionWhereInput;
 
 const resolveBudgetMonthWindow = async (
   tx: PrismaClientTx,

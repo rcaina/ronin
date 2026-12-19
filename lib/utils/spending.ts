@@ -209,20 +209,24 @@ export const calculateCategoryFunding = (
   category: Pick<SpendingCategory, "transactionSplits">,
 ): number => calculateCategoryFundingInWindow(category, null);
 
-/** What a category has to spend: its plan, what carried in, and income tagged to it. */
-export const calculateCategoryAvailable = (
-  category: Pick<SpendingCategory, "transactionSplits"> & {
-    allocatedAmount?: number | null;
-    carry?: number;
-    /** Set by the categories endpoint, which doesn't send splits. */
-    fundedAmount?: number;
-  },
-): number =>
+export type PlannedCategory = Pick<SpendingCategory, "transactionSplits"> & {
+  allocatedAmount?: number | null;
+  /** Set by the categories endpoint, which doesn't send splits. */
+  fundedAmount?: number;
+};
+
+/** What a category is planned to get: its allocation plus income tagged to it. */
+export const calculateCategoryPlanned = (category: PlannedCategory): number =>
   roundToCents(
     (category.allocatedAmount ?? 0) +
-      (category.carry ?? 0) +
       (category.fundedAmount ?? calculateCategoryFunding(category)),
   );
+
+/** What a category has to spend: its plan, what carried in, and income tagged to it. */
+export const calculateCategoryAvailable = (
+  category: PlannedCategory & { carry?: number },
+): number =>
+  roundToCents(calculateCategoryPlanned(category) + (category.carry ?? 0));
 
 /** Total spending within a single category (all time). */
 export const calculateCategorySpent = (category: SpendingCategory): number =>
@@ -287,6 +291,9 @@ export const flattenBudgetTransactions = (
         addTransaction(transaction);
       }
       for (const split of category.transactionSplits ?? []) {
+        if (split.transaction.transactionType === TransactionType.INCOME) {
+          continue;
+        }
         addTransaction(split.transaction);
       }
     }

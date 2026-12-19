@@ -30,6 +30,14 @@ import {
 // (with its default category), so callers never need a second fetch to
 // render a split breakdown. Exported so other services querying Transaction
 // directly (e.g. getCardTransactions in cards.ts) can reuse the same shape.
+/**
+ * Budget-level transactions: drops split purchases, which are category spending.
+ * Split income stays; its splits only tag categories it funds.
+ */
+export const notSplitSpendingWhere = {
+  OR: [{ splits: { none: {} } }, { transactionType: TransactionType.INCOME }],
+} satisfies Prisma.TransactionWhereInput;
+
 export const splitsInclude = {
   splits: {
     include: {
@@ -480,7 +488,7 @@ export async function updateTransaction(
       categoryId: true,
       cardId: true,
       transactionType: true,
-      _count: { select: { splits: true } },
+      splits: { select: { amount: true } },
     },
   });
   if (!current) {
@@ -510,7 +518,7 @@ export async function updateTransaction(
   const movesBudget = finalBudgetId !== current.budgetId;
   if (movesBudget) {
     await assertWritableBudget(tx, user.accountId, finalBudgetId);
-    if (current._count.splits > 0 && !hasSplits && !clearsSplits) {
+    if (current.splits.length > 0 && !hasSplits && !clearsSplits) {
       throw new HttpError(
         "Moving a split transaction to another budget requires new splits or a category",
         400,
@@ -561,21 +569,21 @@ export async function updateTransaction(
     (data.amount !== undefined || data.transactionType !== undefined)
   ) {
     // The payload keeps the stored splits but changes a field they depend on.
-    const existing = await tx.transaction.findFirst({
-      where: {
-        id,
-        accountId: user.accountId,
-        deleted: null,
-      },
-      select: {
-        splits: { select: { amount: true } },
-      },
-    });
-
-    if (existing && existing.splits.length > 0) {
+    if (current.splits.length > 0) {
+      // Income splits fund categories and purchase splits spend from them, so
+      // the same rows can't silently switch meaning.
+      if (
+        (finalTransactionType === TransactionType.INCOME) !==
+        (current.transactionType === TransactionType.INCOME)
+      ) {
+        throw new HttpError(
+          "Changing between income and spending needs new splits or a category",
+          400,
+        );
+      }
       const refusal = splitsRefusal(
         finalTransactionType,
-        existing.splits,
+        current.splits,
         finalAmount,
       );
       if (refusal) throw new HttpError(refusal.message, 400);

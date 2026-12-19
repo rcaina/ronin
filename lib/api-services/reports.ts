@@ -1,5 +1,5 @@
 import type { PrismaClientTx } from "../prisma";
-import { notSplitSpendingWhere } from "./budgets";
+import { notSplitSpendingWhere } from "./transactions";
 import type { ReportBudget } from "../utils/reports";
 
 /**
