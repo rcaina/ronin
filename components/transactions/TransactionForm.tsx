@@ -411,6 +411,7 @@ export default function TransactionForm({
     !splitsRefusal(
       watchedTransactionType,
       splitRows.map((row) => ({
+        categoryId: row.categoryId,
         amount: roundToCents(parseFloat(row.amount) || 0),
       })),
       totalAmount,
@@ -940,6 +941,11 @@ export default function TransactionForm({
                           <option
                             key={budgetCategory.id}
                             value={budgetCategory.id}
+                            disabled={splitRows.some(
+                              (other) =>
+                                other.key !== row.key &&
+                                other.categoryId === budgetCategory.id,
+                            )}
                           >
                             {budgetCategory.name}
                           </option>

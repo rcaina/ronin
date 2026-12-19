@@ -500,7 +500,7 @@ export async function updateTransaction(
       categoryId: true,
       cardId: true,
       transactionType: true,
-      splits: { select: { amount: true } },
+      splits: { select: { amount: true, categoryId: true } },
     },
   });
   if (!current) {
