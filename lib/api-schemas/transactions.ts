@@ -12,6 +12,16 @@ export const transactionSplitInputSchema = z.object({
 
 export type TransactionSplitInput = z.infer<typeof transactionSplitInputSchema>;
 
+/** Income splits rounded to cents, as category funding sums them, so totals are checked on what's stored. */
+export function normalizeSplits<T extends TransactionSplitInput>(
+  transactionType: TransactionType,
+  splits: T[],
+): T[] {
+  return transactionType === TransactionType.INCOME
+    ? splits.map((split) => ({ ...split, amount: roundToCents(split.amount) }))
+    : splits;
+}
+
 /**
  * Why `splits` can't go on a transaction of this type and amount, or null when
  * they fit. A purchase or return splits fully across two or more categories;
@@ -26,6 +36,12 @@ export function splitsRefusal(
     splits.reduce((total, split) => total + split.amount, 0) - amount,
   );
   if (transactionType === TransactionType.INCOME) {
+    if (splits.some((split) => split.amount <= 0)) {
+      return {
+        field: "splits",
+        message: "Each category needs at least one cent",
+      };
+    }
     return over > 0
       ? {
           field: "splits",
@@ -74,8 +90,13 @@ const createTransactionBaseSchema = z.object({
   splits: z.array(transactionSplitInputSchema).optional(),
 });
 
-export const createTransactionSchema = createTransactionBaseSchema.superRefine(
-  (data, ctx) => {
+export const createTransactionSchema = createTransactionBaseSchema
+  .transform((data) =>
+    data.splits
+      ? { ...data, splits: normalizeSplits(data.transactionType, data.splits) }
+      : data,
+  )
+  .superRefine((data, ctx) => {
     if (!data.splits) {
       return;
     }
@@ -100,8 +121,7 @@ export const createTransactionSchema = createTransactionBaseSchema.superRefine(
         message: refusal.message,
       });
     }
-  },
-);
+  });
 
 // Schema for card payment transactions
 export const createCardPaymentSchema = z.object({
