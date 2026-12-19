@@ -19,6 +19,7 @@ import Button from "../Button";
 import DateInput from "../DateInput";
 import { formatCurrency } from "@/lib/utils";
 import { getSplitBadgeLabel } from "@/lib/utils/transactions";
+import { calculateCategoryAvailable } from "@/lib/utils/spending";
 import { monthOfDateInput } from "@/lib/utils/budget-month";
 import { CategoryType, TransactionType } from "@prisma/client";
 
@@ -260,11 +261,9 @@ export default function InlineTransactionEdit({
                 <option value="">Select a category</option>
                 {budgetCategories.map(
                   (budgetCategory: BudgetCategoryWithCategory) => {
-                    const allocatedAmount =
-                      (budgetCategory.allocatedAmount ?? 0) +
-                      (budgetCategory.carry ?? 0);
-                    const spentAmount = budgetCategory.spentAmount ?? 0;
-                    const availableAmount = allocatedAmount - spentAmount;
+                    const availableAmount =
+                      calculateCategoryAvailable(budgetCategory) -
+                      (budgetCategory.spentAmount ?? 0);
                     return (
                       <option key={budgetCategory.id} value={budgetCategory.id}>
                         {budgetCategory.name} ({formatCurrency(availableAmount)}{" "}

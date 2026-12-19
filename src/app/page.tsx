@@ -58,7 +58,11 @@ import {
   roundToCents,
   formatMetricCurrency,
 } from "@/lib/utils";
-import { SPLIT_BADGE_CLASSES, isMoneyIn } from "@/lib/utils/transactions";
+import {
+  SPLIT_BADGE_CLASSES,
+  getIncomeFundsLabel,
+  isMoneyIn,
+} from "@/lib/utils/transactions";
 import {
   calculateBudgetSpent,
   calculateBudgetSpentInWindow,
@@ -661,7 +665,9 @@ export default function HomePage() {
                                       SPLIT_BADGE_CLASSES,
                                     )}
                                   >
-                                    Split
+                                    {transaction.transactionType === "INCOME"
+                                      ? getIncomeFundsLabel(transaction.splits)
+                                      : "Split"}
                                   </span>
                                 ) : (
                                   <span>
