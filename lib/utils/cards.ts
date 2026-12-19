@@ -1,5 +1,6 @@
 import { CardType } from "@prisma/client";
 import type { Card as ApiCard } from "../types/card";
+import { roundToCents } from "@/lib/utils";
 
 // Component interface for cards
 export interface Card {
@@ -71,6 +72,10 @@ export const isDebitCard = (card: { cardType: string }): boolean =>
 
 export const isCreditCard = (card: Pick<Card, "type">): boolean =>
   card.type === "credit" || card.type === "business_credit";
+
+/** Debit and cash cards are always in use; a credit card is until it's paid off. */
+export const isCardInUse = (card: Pick<Card, "type" | "balance">): boolean =>
+  !isCreditCard(card) || roundToCents(card.balance) > 0;
 
 /** What counts against a card's limit: a credit card's balance owed, else what was spent. */
 export const getLimitUsed = (

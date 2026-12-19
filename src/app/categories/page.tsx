@@ -45,7 +45,7 @@ const CategoriesPage = () => {
   const [mergeTargetId, setMergeTargetId] = useState<string | null>(null);
 
   // Debounce the search to avoid too many updates
-  const debouncedSearch = useDebounce(localSearchQuery, 300);
+  const debouncedSearch = useDebounce(localSearchQuery, 500);
 
   // Filter categories based on search query
   const filteredCategories = useMemo(

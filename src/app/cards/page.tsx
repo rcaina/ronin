@@ -29,7 +29,7 @@ import { usePageLoading } from "@/components/ConditionalLayout";
 import type { CardType } from "@prisma/client";
 import Button from "@/components/Button";
 import Tabs from "@/components/Tabs";
-import { mapApiCardToCard, type Card } from "@/lib/utils/cards";
+import { isCardInUse, mapApiCardToCard, type Card } from "@/lib/utils/cards";
 import { roundToCents, formatMetricCurrency } from "@/lib/utils";
 import { Metric, MetricStrip } from "@/components/MetricStrip";
 
@@ -47,6 +47,8 @@ interface User {
 const isDuplicateCardError = (err: unknown): boolean =>
   err instanceof CardApiError && err.status === 409;
 
+type CardUsage = "in-use" | "all";
+
 const CardsPage = () => {
   const router = useRouter();
   const { data: session } = useSession();
@@ -63,6 +65,7 @@ const CardsPage = () => {
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [showCardPaymentModal, setShowCardPaymentModal] = useState(false);
   const [activeOwner, setActiveOwner] = useState<string>("all");
+  const [usage, setUsage] = useState<CardUsage>("in-use");
 
   // Merge cards: selecting 2+ of the user's own general cards to combine
   // into one they explicitly choose as the survivor.
@@ -144,6 +147,8 @@ const CardsPage = () => {
       } else {
         await createCardMutation.mutateAsync(cardData);
         setShowAddCardModal(false);
+        // A new credit card owes nothing yet, so "In use" would hide it.
+        setUsage("all");
         toast.success("Card created successfully!");
       }
     } catch (err) {
@@ -188,6 +193,7 @@ const CardsPage = () => {
       };
 
       await createCardMutation.mutateAsync(copyData);
+      setUsage("all");
       toast.success("Card copied successfully!");
     } catch (err) {
       console.error("Failed to copy card:", err);
@@ -228,6 +234,8 @@ const CardsPage = () => {
   // Toggles merge-selection mode on/off, clearing any selection and closing
   // other in-flight card actions so they don't overlap with it.
   const handleToggleMergeMode = () => {
+    // Duplicates to merge are often paid-off cards that "In use" hides.
+    if (!isSelectingForMerge) setUsage("all");
     setIsSelectingForMerge((prev) => !prev);
     setSelectedCardIds([]);
     setCardToEdit(null);
@@ -297,29 +305,40 @@ const CardsPage = () => {
   }, [cards]);
   const metricStrip = [totalSpent, totalLimit, available];
 
+  const usageCards = useMemo(
+    () => (usage === "all" ? cards : cards.filter(isCardInUse)),
+    [cards, usage],
+  );
+
   // Build a tab per card owner. Only surface tabs when more than one person
-  // owns cards; a single owner just shows everything (no tabs needed).
+  // owns cards; a single owner just shows everything (no tabs needed). Owners
+  // come from every card so a tab doesn't vanish under "In use"; counts follow
+  // the usage filter.
   const ownerTabs = useMemo(() => {
     const byOwner = new Map<
       string,
       { id: string; label: string; count: number }
     >();
     for (const card of cards) {
-      const existing = byOwner.get(card.userId);
-      if (existing) {
-        existing.count += 1;
-      } else {
+      if (!byOwner.has(card.userId)) {
         byOwner.set(card.userId, {
           id: card.userId,
           label: card.user,
-          count: 1,
+          count: 0,
         });
       }
     }
+    for (const card of usageCards) {
+      const owner = byOwner.get(card.userId);
+      if (owner) owner.count += 1;
+    }
     const owners = Array.from(byOwner.values());
     if (owners.length <= 1) return [];
-    return [{ id: "all", label: "All", count: cards.length }, ...owners];
-  }, [cards]);
+    return [
+      { id: "all", label: "Everyone", count: usageCards.length },
+      ...owners,
+    ];
+  }, [cards, usageCards]);
 
   // Guard against a stale selection (e.g. the selected owner's last card was
   // deleted) by falling back to "all" when the active owner has no tab.
@@ -330,22 +349,37 @@ const CardsPage = () => {
       : "all";
   }, [activeOwner, ownerTabs]);
 
-  const ownerFilteredCards = useMemo(() => {
-    if (effectiveOwner === "all") return cards;
-    return cards.filter((card) => card.userId === effectiveOwner);
-  }, [cards, effectiveOwner]);
+  const ownerCards = useMemo(
+    () =>
+      effectiveOwner === "all"
+        ? cards
+        : cards.filter((card) => card.userId === effectiveOwner),
+    [cards, effectiveOwner],
+  );
 
-  // Prune selections that fall out of the owner filter (e.g. the user
-  // switches tabs mid-selection) so the merge count never includes hidden
-  // cards.
+  const ownerInUseCards = useMemo(
+    () => ownerCards.filter(isCardInUse),
+    [ownerCards],
+  );
+
+  const usageTabs = [
+    { id: "in-use" as const, label: "In use", count: ownerInUseCards.length },
+    { id: "all" as const, label: "All", count: ownerCards.length },
+  ];
+
+  const visibleCards = usage === "all" ? ownerCards : ownerInUseCards;
+
+  // Prune selections that fall out of the owner or usage filter (e.g. the
+  // user switches tabs mid-selection) so the merge count never includes
+  // hidden cards.
   useEffect(() => {
     setSelectedCardIds((prev) => {
       const next = prev.filter((id) =>
-        ownerFilteredCards.some((card) => card.id === id),
+        visibleCards.some((card) => card.id === id),
       );
       return next.length === prev.length ? prev : next;
     });
-  }, [ownerFilteredCards]);
+  }, [visibleCards]);
 
   // Keep the chosen survivor in sync with the selection: if the selected
   // cards change while the merge modal is open (e.g. the pruning above
@@ -369,7 +403,7 @@ const CardsPage = () => {
       string,
       { id: string; label: string; cards: Card[] }
     >();
-    for (const card of ownerFilteredCards) {
+    for (const card of visibleCards) {
       const group = groups.get(card.userId);
       if (group) {
         group.cards.push(card);
@@ -386,7 +420,7 @@ const CardsPage = () => {
       group.cards.sort((a, b) => typeOrder(a) - typeOrder(b));
     }
     return result;
-  }, [ownerFilteredCards]);
+  }, [visibleCards]);
 
   // Renders either the inline edit form (when this card is the one being
   // edited) or the card tile itself, for every owner rail below.
@@ -539,10 +573,20 @@ const CardsPage = () => {
               />
             </MetricStrip>
 
-            <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <h2 className="text-xl font-semibold tracking-tight text-gray-900">
-                Account cards
-              </h2>
+            <div className="mb-6 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-xl font-semibold tracking-tight text-gray-900">
+                  Account cards
+                </h2>
+                {cards.length > 0 && (
+                  <Tabs
+                    ariaLabel="Filter cards by use"
+                    items={usageTabs}
+                    value={usage}
+                    onChange={setUsage}
+                  />
+                )}
+              </div>
 
               {/* Owner tabs, only when more than one person owns cards */}
               {ownerTabs.length > 1 && (
@@ -585,6 +629,12 @@ const CardsPage = () => {
                   </div>
                 </section>
               ))}
+
+              {cards.length > 0 && visibleCards.length === 0 && (
+                <p className="card-surface p-6 text-center text-sm text-gray-500">
+                  No cards in use. Paid-off credit cards are under All.
+                </p>
+              )}
 
               {/* Empty State - only show if no cards */}
               {cards.length === 0 && (
