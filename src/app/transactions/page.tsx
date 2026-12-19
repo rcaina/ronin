@@ -134,10 +134,6 @@ const TransactionsPageContent = () => {
   const { data: allTransactions = [] } = useAllTransactions();
   const { data: budgets = [] } = useBudgets();
   const { data: cards = [] } = useCards();
-  const cardTypeById = useMemo(
-    () => new Map(cards.map((card) => [card.id, card.cardType])),
-    [cards],
-  );
   const { data: groupedCategories } = useCategories();
   const deleteTransactionMutation = useDeleteTransaction();
   const createTransactionMutation = useCreateTransaction();
@@ -923,9 +919,7 @@ const TransactionsPageContent = () => {
                     const hasSplits = (transaction.splits?.length ?? 0) > 0;
                     const amountDisplay = getCardTransactionDisplay(
                       transaction.transactionType,
-                      transaction.cardId
-                        ? cardTypeById.get(transaction.cardId)
-                        : null,
+                      transaction.card?.cardType,
                       transaction.amount,
                     );
                     const isSplitExpanded = expandedSplitIds.has(

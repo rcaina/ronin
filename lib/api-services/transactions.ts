@@ -42,6 +42,7 @@ const transactionInclude = {
     },
   },
   Budget: true,
+  card: { select: { cardType: true } },
   ...splitsInclude,
 } as const;
 

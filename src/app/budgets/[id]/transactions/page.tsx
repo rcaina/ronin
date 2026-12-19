@@ -108,10 +108,6 @@ const BudgetTransactionsPageContent = () => {
     error: transactionsError,
   } = useBudgetTransactions(budgetId, month);
   const { data: cards = [] } = useCards();
-  const cardTypeById = useMemo(
-    () => new Map(cards.map((card) => [card.id, card.cardType])),
-    [cards],
-  );
   const {
     data: budget,
     isLoading: budgetLoading,
@@ -908,9 +904,7 @@ const BudgetTransactionsPageContent = () => {
                   const hasSplits = (transaction.splits?.length ?? 0) > 0;
                   const amountDisplay = getCardTransactionDisplay(
                     transaction.transactionType,
-                    transaction.cardId
-                      ? cardTypeById.get(transaction.cardId)
-                      : null,
+                    transaction.card?.cardType,
                     transaction.amount,
                   );
                   const isSplitExpanded = expandedSplitIds.has(transaction.id);
