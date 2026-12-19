@@ -51,6 +51,7 @@ export class CardApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    public readonly details?: unknown,
   ) {
     super(message);
     this.name = "CardApiError";
@@ -74,13 +75,22 @@ const postJson = async <T>(
   });
   if (!response.ok) {
     let message = response.statusText;
+    let details: unknown;
     try {
-      const body = (await response.json()) as { error?: string };
+      const body = (await response.json()) as {
+        error?: string;
+        details?: unknown;
+      };
       if (body?.error) message = body.error;
+      details = body?.details;
     } catch {
       // Response wasn't JSON — fall back to statusText.
     }
-    throw new CardApiError(`Failed to ${action}: ${message}`, response.status);
+    throw new CardApiError(
+      `Failed to ${action}: ${message}`,
+      response.status,
+      details,
+    );
   }
   return response.json() as Promise<T>;
 };
