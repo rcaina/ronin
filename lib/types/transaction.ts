@@ -44,4 +44,6 @@ export type TransactionWithRelations = Transaction & {
   Budget?: Budget;
   splits?: TransactionSplitWithCategory[];
   card?: { cardType: CardType } | null;
+  /** The other side of a card payment or transfer. */
+  linkedTransaction?: { card: { cardType: CardType } | null } | null;
 };

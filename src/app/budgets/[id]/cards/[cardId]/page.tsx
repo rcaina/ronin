@@ -61,6 +61,7 @@ import {
   formatMetricCurrency,
 } from "@/lib/utils";
 import {
+  getCardPaymentLabel,
   getCardTransactionDisplay,
   getSplitBadgeLabel,
   getDeleteTransactionMessage,
@@ -492,19 +493,17 @@ const CardDetailsPage = () => {
       variant: "danger",
     });
 
-    // Add Pay Credit Card button if it's a credit card
-    if (
-      card.cardType === CardType.CREDIT ||
-      card.cardType === CardType.BUSINESS_CREDIT
-    ) {
-      actions.push({
-        icon: <CreditCard className="h-4 w-4" />,
-        label: "Pay credit card",
-        addsTransaction: true,
-        onClick: handleOpenCardPaymentModal,
-        variant: "secondary",
-      });
-    }
+    actions.push({
+      icon: <CreditCard className="h-4 w-4" />,
+      label:
+        card.cardType === CardType.CREDIT ||
+        card.cardType === CardType.BUSINESS_CREDIT
+          ? "Pay credit card"
+          : "Transfer",
+      addsTransaction: true,
+      onClick: handleOpenCardPaymentModal,
+      variant: "secondary",
+    });
 
     setActions(actions);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -965,6 +964,7 @@ const CardDetailsPage = () => {
                       transaction.transactionType,
                       card.cardType,
                       transaction.amount,
+                      transaction.paymentLeg,
                     );
 
                     return (
@@ -997,6 +997,11 @@ const CardDetailsPage = () => {
                                 TransactionType.INCOME ? (
                                   <p className="text-sm font-medium text-green-600">
                                     Income
+                                  </p>
+                                ) : transaction.transactionType ===
+                                  TransactionType.CARD_PAYMENT ? (
+                                  <p className="text-sm text-gray-500">
+                                    {getCardPaymentLabel(transaction)}
                                   </p>
                                 ) : transaction.splits &&
                                   transaction.splits.length > 0 ? (

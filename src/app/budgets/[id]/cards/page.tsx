@@ -115,7 +115,7 @@ const BudgetCardsPage = () => {
       },
       {
         icon: <DollarSign className="h-4 w-4" />,
-        label: "Pay credit card",
+        label: "Pay card or transfer",
         addsTransaction: true,
         onClick: () => setShowCardPaymentModal(true),
         variant: "secondary" as const,

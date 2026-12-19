@@ -1,4 +1,4 @@
-import { CardType, TransactionType } from "@prisma/client";
+import { CardPaymentLeg, CardType, TransactionType } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import {
   calculateCardFinancials,
@@ -44,6 +44,72 @@ describe("calculateCardFinancials balance", () => {
     );
     expect(result.amountSpent).toBe(0);
     expect(result.balance).toBe(500);
+  });
+});
+
+describe("calculateCardFinancials transfers", () => {
+  type DebitFinancials = Financials & { spendingLimit: number | null };
+  const leg = (paymentLeg: CardPaymentLeg, amount: number) => ({
+    ...tx(TransactionType.CARD_PAYMENT, amount),
+    paymentLeg,
+  });
+
+  it("adds a received transfer to a debit card's limit", () => {
+    const result: DebitFinancials = calculateCardFinancials({
+      cardType: CardType.DEBIT,
+      spendingLimit: null,
+      transactions: [
+        tx(TransactionType.INCOME, 1000),
+        tx(TransactionType.REGULAR, 100),
+        leg(CardPaymentLeg.TO, 300),
+      ],
+    });
+    expect(result.spendingLimit).toBe(1300);
+    expect(result.amountSpent).toBe(100);
+  });
+
+  it("gives a debit card that only received a transfer a limit", () => {
+    const result: DebitFinancials = calculateCardFinancials({
+      cardType: CardType.DEBIT,
+      spendingLimit: null,
+      transactions: [leg(CardPaymentLeg.TO, 300)],
+    });
+    expect(result.spendingLimit).toBe(300);
+    expect(result.amountSpent).toBe(0);
+  });
+
+  it("counts a sent transfer as money out", () => {
+    const result: DebitFinancials = calculateCardFinancials({
+      cardType: CardType.DEBIT,
+      spendingLimit: null,
+      transactions: [
+        tx(TransactionType.INCOME, 1000),
+        leg(CardPaymentLeg.FROM, 300),
+      ],
+    });
+    expect(result.spendingLimit).toBe(1000);
+    expect(result.amountSpent).toBe(300);
+  });
+
+  it("reduces what a cash card has used when it receives a transfer", () => {
+    const result: Financials = calculateCardFinancials({
+      cardType: CardType.CASH,
+      spendingLimit: 500,
+      transactions: [
+        tx(TransactionType.REGULAR, 200),
+        leg(CardPaymentLeg.TO, 50),
+      ],
+    });
+    expect(result.amountSpent).toBe(150);
+  });
+
+  it("treats a legacy payment with no leg on a debit card as money out", () => {
+    const result: Financials = calculateCardFinancials({
+      cardType: CardType.DEBIT,
+      spendingLimit: null,
+      transactions: [tx(TransactionType.CARD_PAYMENT, 80)],
+    });
+    expect(result.amountSpent).toBe(80);
   });
 });
 
