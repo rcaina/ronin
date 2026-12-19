@@ -16,7 +16,7 @@ export default function BudgetCategoriesSearch({
   const [localSearchQuery, setLocalSearchQuery] = useState(searchQuery);
 
   // Debounce the search to avoid too many API calls
-  const debouncedSearch = useDebounce(localSearchQuery, 300);
+  const debouncedSearch = useDebounce(localSearchQuery, 500);
 
   // Update parent when debounced search changes
   useEffect(() => {
