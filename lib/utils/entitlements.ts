@@ -163,6 +163,10 @@ export const canCreatePocket = (
   return { allowed: true };
 };
 
+/** One split row only tags an income to a category, which every account may do. */
+export const isPremiumSplit = (splits?: unknown[]): boolean =>
+  (splits?.length ?? 0) > 1;
+
 /**
  * Whether the account may split a transaction across multiple categories.
  * Free accounts can't; premium (or comped) accounts can.

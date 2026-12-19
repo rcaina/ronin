@@ -40,6 +40,7 @@ import {
 } from "@/lib/utils";
 import { isDebitCard } from "@/lib/utils/cards";
 import {
+  calculateCategoryAvailable,
   calculateCategorySpent,
   getCategoryStatus,
   getTransactionDate,
@@ -52,7 +53,7 @@ import type {
 import {
   SPLIT_BADGE_CLASSES,
   getSplitBadgeLabel,
-  isMoneyIn,
+  getCardTransactionDisplay,
   getDeleteTransactionMessage,
 } from "@/lib/utils/transactions";
 import { useBudgetDetailStats } from "@/lib/data-hooks/budgets/useBudgetStats";
@@ -157,7 +158,7 @@ const BudgetDetailsPage = () => {
       },
       {
         icon: <DollarSign className="h-4 w-4" />,
-        label: "Pay credit card",
+        label: "Pay card or transfer",
         addsTransaction: true,
         onClick: () => setIsCardPaymentOpen(true),
         variant: "secondary" as const,
@@ -326,14 +327,10 @@ const BudgetDetailsPage = () => {
         const aSpent = calculateCategorySpent(a);
         const bSpent = calculateCategorySpent(b);
 
-        const aPercentage =
-          a.allocatedAmount && a.allocatedAmount > 0
-            ? (aSpent / a.allocatedAmount) * 100
-            : 0;
-        const bPercentage =
-          b.allocatedAmount && b.allocatedAmount > 0
-            ? (bSpent / b.allocatedAmount) * 100
-            : 0;
+        const aAvailable = calculateCategoryAvailable(a);
+        const bAvailable = calculateCategoryAvailable(b);
+        const aPercentage = aAvailable > 0 ? (aSpent / aAvailable) * 100 : 0;
+        const bPercentage = bAvailable > 0 ? (bSpent / bAvailable) * 100 : 0;
 
         // Sort by percentage ascending (100% used categories at bottom)
         return aPercentage - bPercentage;
@@ -775,7 +772,7 @@ const BudgetDetailsPage = () => {
                       // Calculate totals for this group
                       const totalAllocated = roundToCents(
                         categories.reduce(
-                          (sum, cat) => sum + (cat.allocatedAmount ?? 0),
+                          (sum, cat) => sum + calculateCategoryAvailable(cat),
                           0,
                         ),
                       );
@@ -802,7 +799,7 @@ const BudgetDetailsPage = () => {
                         (cat) =>
                           getCategoryStatus(
                             roundToCents(calculateCategorySpent(cat)),
-                            cat.allocatedAmount ?? 0,
+                            calculateCategoryAvailable(cat),
                           ) !== "open",
                       ).length;
 
@@ -1009,6 +1006,13 @@ const BudgetDetailsPage = () => {
                   const splitParentsById = new Map<string, Transaction>();
                   (budget.categories ?? []).forEach((cat) => {
                     (cat.transactionSplits ?? []).forEach((split) => {
+                      // Income splits tag a category; this list is spending.
+                      if (
+                        split.transaction.transactionType ===
+                        TransactionType.INCOME
+                      ) {
+                        return;
+                      }
                       const entries =
                         splitEntriesByTransactionId.get(split.transactionId) ??
                         [];
@@ -1081,6 +1085,11 @@ const BudgetDetailsPage = () => {
 
                   return recentTransactions.map((transaction) => {
                     const isEditing = editingTransactionId === transaction.id;
+                    const amountDisplay = getCardTransactionDisplay(
+                      transaction.transactionType,
+                      null,
+                      transaction.amount,
+                    );
 
                     if (isEditing) {
                       return (
@@ -1196,15 +1205,9 @@ const BudgetDetailsPage = () => {
                             </div>
                             <div className="text-right">
                               <div
-                                className={`text-sm font-semibold tabular-nums ${
-                                  isMoneyIn(transaction.transactionType)
-                                    ? "text-green-600"
-                                    : ""
-                                }`}
+                                className={`text-sm font-semibold tabular-nums ${amountDisplay.colorClass}`}
                               >
-                                {isMoneyIn(transaction.transactionType)
-                                  ? "+"
-                                  : ""}
+                                {amountDisplay.prefix}
                                 {formatCurrency(Math.abs(transaction.amount))}
                               </div>
                               <div className="text-xs capitalize text-gray-500">

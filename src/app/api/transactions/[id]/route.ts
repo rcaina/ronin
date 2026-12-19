@@ -19,7 +19,7 @@ import {
   isBudgetWriteLocked,
   paymentRequired,
 } from "@/lib/api-services/entitlements";
-import { canSplitTransactions } from "@/lib/utils/entitlements";
+import { canSplitTransactions, isPremiumSplit } from "@/lib/utils/entitlements";
 
 export const PUT = withUser({
   PUT: withUserErrorHandling(
@@ -45,10 +45,7 @@ export const PUT = withUser({
         );
       }
 
-      if (
-        validationResult.data.splits &&
-        validationResult.data.splits.length > 0
-      ) {
+      if (isPremiumSplit(validationResult.data.splits)) {
         const account = await getAccountEntitlements(prisma, user.accountId);
         const entitlementCheck = canSplitTransactions(account);
         if (!entitlementCheck.allowed) {

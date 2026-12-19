@@ -8,6 +8,7 @@ type BudgetTransaction = Transaction & {
   Budget: Budget;
   splits: TransactionSplitWithCategory[];
   card: { cardType: CardType } | null;
+  linkedTransaction: { card: { cardType: CardType } | null } | null;
 };
 
 const getBudgetTransactions = async (

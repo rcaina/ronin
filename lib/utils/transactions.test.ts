@@ -1,4 +1,4 @@
-import { CardType, TransactionType } from "@prisma/client";
+import { CardPaymentLeg, CardType, TransactionType } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import type { TransactionWithRelations } from "@/lib/types/transaction";
 import {
@@ -103,7 +103,6 @@ describe("matchesTransactionFilters by type", () => {
 describe("getCardTransactionDisplay", () => {
   const green = { prefix: "+", colorClass: "text-green-600" };
   const red = { prefix: "-", colorClass: "text-red-600" };
-  const neutral = { prefix: "-", colorClass: "text-gray-900" };
 
   it.each([
     [REGULAR, CardType.CREDIT, red],
@@ -111,15 +110,34 @@ describe("getCardTransactionDisplay", () => {
     [CARD_PAYMENT, CardType.CREDIT, green],
     [RETURN, CardType.CREDIT, green],
     [INCOME, CardType.CREDIT, green],
-    [REGULAR, CardType.DEBIT, neutral],
-    [REGULAR, CardType.CASH, neutral],
-    [CARD_PAYMENT, CardType.DEBIT, neutral],
+    [REGULAR, CardType.DEBIT, red],
+    [REGULAR, CardType.CASH, red],
+    [CARD_PAYMENT, CardType.DEBIT, red],
     [RETURN, CardType.DEBIT, green],
     [INCOME, CardType.BUSINESS_DEBIT, green],
-    [REGULAR, null, neutral],
+    [REGULAR, null, red],
     [INCOME, undefined, green],
   ])("%s on %s", (type, cardType, expected) => {
     expect(getCardTransactionDisplay(type, cardType, 25)).toEqual(expected);
+  });
+
+  it("colors a transfer by its leg, whatever the card type", () => {
+    expect(
+      getCardTransactionDisplay(
+        CARD_PAYMENT,
+        CardType.DEBIT,
+        25,
+        CardPaymentLeg.TO,
+      ),
+    ).toEqual(green);
+    expect(
+      getCardTransactionDisplay(
+        CARD_PAYMENT,
+        CardType.DEBIT,
+        25,
+        CardPaymentLeg.FROM,
+      ),
+    ).toEqual(red);
   });
 
   it("flips direction for a negative stored amount", () => {

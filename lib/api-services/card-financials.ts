@@ -1,9 +1,11 @@
-import { CardType, TransactionType } from "@prisma/client";
+import { type CardPaymentLeg, CardType, TransactionType } from "@prisma/client";
 import { roundToCents } from "../utils";
+import { receivesCardPayment } from "../utils/transactions";
 
 export type CardTransaction = {
   amount: number;
   transactionType: TransactionType;
+  paymentLeg?: CardPaymentLeg | null;
 };
 
 export const isCreditCardType = (cardType: CardType) =>
@@ -21,8 +23,9 @@ export const isDebitCardType = (cardType: CardType) =>
  * Sign conventions (amounts are stored positive):
  * - REGULAR purchases increase spending / the credit balance
  * - RETURN refunds reduce spending / the credit balance
- * - CARD_PAYMENT reduces a credit card's balance; on the source (debit/cash)
- *   card it counts as money going out
+ * - CARD_PAYMENT is money out on the paying card. On the receiving card it
+ *   reduces a credit or cash card's balance and, like INCOME, adds to a debit
+ *   card's limit
  * - INCOME is never spending; on debit cards it determines the effective
  *   spending limit (money deposited on the card)
  */
@@ -31,7 +34,10 @@ function computeCardFinancials(
   spendingLimit: number | null,
   transactions: CardTransaction[],
 ): { amountSpent: number; spendingLimit: number | null } {
-  const isCredit = isCreditCardType(cardType);
+  const isDebit = isDebitCardType(cardType);
+  const received = (transaction: CardTransaction) =>
+    transaction.transactionType === TransactionType.CARD_PAYMENT &&
+    receivesCardPayment(cardType, transaction.paymentLeg);
 
   const amountSpent = transactions.reduce((sum, transaction) => {
     switch (transaction.transactionType) {
@@ -40,17 +46,19 @@ function computeCardFinancials(
       case TransactionType.RETURN:
         return sum - transaction.amount;
       case TransactionType.CARD_PAYMENT:
-        return isCredit ? sum - transaction.amount : sum + transaction.amount;
+        if (!received(transaction)) return sum + transaction.amount;
+        return isDebit ? sum : sum - transaction.amount;
       default:
         return sum + transaction.amount;
     }
   }, 0);
 
   let effectiveSpendingLimit = spendingLimit;
-  if (isDebitCardType(cardType)) {
+  if (isDebit) {
     const cardIncome = transactions.reduce(
       (sum, transaction) =>
-        transaction.transactionType === TransactionType.INCOME
+        transaction.transactionType === TransactionType.INCOME ||
+        received(transaction)
           ? sum + transaction.amount
           : sum,
       0,

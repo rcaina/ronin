@@ -1,4 +1,5 @@
 import type { PrismaClientTx } from "../prisma";
+import { notSplitSpendingWhere } from "./transactions";
 import type { ReportBudget } from "../utils/reports";
 
 /**
@@ -25,7 +26,7 @@ const reportBudgetInclude = {
     where: {
       deleted: null,
       categoryId: null, // Only transactions without categories (card payments/income)
-      splits: { none: {} }, // Split parents also have categoryId = null but are category spending
+      ...notSplitSpendingWhere,
     },
     include: { card: true },
   },

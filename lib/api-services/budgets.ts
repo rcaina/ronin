@@ -25,6 +25,7 @@ import type {
   createBudgetWithCardsSchema,
 } from "../api-schemas/budgets";
 import { accountTemplates } from "./categories";
+import { notSplitSpendingWhere, splitsInclude } from "./transactions";
 import { createCard as createCardService, resolveDefaultCard } from "./cards";
 import {
   calculateCardFinancials,
@@ -60,6 +61,7 @@ import {
   type QuickFillSource,
 } from "../utils/budget-month";
 import {
+  calculateCategoryAvailable,
   getCategoryStatus,
   isWithinWindow,
   type DateWindow,
@@ -251,9 +253,7 @@ export async function getBudgetById(
         where: {
           deleted: null,
           categoryId: null, // Only transactions without categories (card payments/income)
-          // Split parents also have categoryId = null but are category
-          // spending, not money movement — exclude them from this list.
-          splits: { none: {} },
+          ...notSplitSpendingWhere,
           ...(excludeCardPayments && {
             transactionType: {
               not: TransactionType.CARD_PAYMENT,
@@ -262,6 +262,8 @@ export async function getBudgetById(
         },
         include: {
           card: true,
+          // Income's category tags, so its rows can say what they fund.
+          ...splitsInclude,
         },
         orderBy: [
           { occurredAt: { sort: "desc" as const, nulls: "last" as const } },
@@ -719,9 +721,7 @@ export async function getBudgets(
         where: {
           deleted: null,
           categoryId: null,
-          // Exclude split parents (categoryId: null but real category
-          // spending) — this list should stay pure money movement.
-          splits: { none: {} },
+          ...notSplitSpendingWhere,
           ...(excludeCardPayments && {
             transactionType: {
               not: "CARD_PAYMENT",
@@ -928,6 +928,8 @@ export const getBudgetCategories = async (
           amount: true,
           transaction: {
             select: {
+              id: true,
+              name: true,
               transactionType: true,
               amount: true,
               createdAt: true,
@@ -958,7 +960,10 @@ export const getBudgetCategories = async (
     const isCompleted = (category: (typeof formattedCategories)[number]) =>
       getCategoryStatus(
         category.spentAmount,
-        (category.allocatedAmount ?? 0) + (carries.get(category.id) ?? 0),
+        calculateCategoryAvailable({
+          ...category,
+          carry: carries.get(category.id),
+        }),
       ) !== "open";
     const aIsCompleted = isCompleted(a);
     const bIsCompleted = isCompleted(b);
@@ -1559,6 +1564,7 @@ export const getBudgetTransactions = async (
       category: true,
       Budget: true,
       card: { select: { cardType: true } },
+      linkedTransaction: { select: { card: { select: { cardType: true } } } },
       // So the UI can render a split breakdown per transaction row.
       splits: {
         include: {
@@ -1612,6 +1618,7 @@ export const getBudgetCards = async (
         select: {
           amount: true,
           transactionType: true,
+          paymentLeg: true,
           occurredAt: true,
           createdAt: true,
         },

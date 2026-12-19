@@ -14,6 +14,7 @@ import type {
   CategoryVisibilityChange,
   MonthVisibility,
 } from "@/lib/utils/budget-month";
+import type { TransactionSplitWithCategory } from "@/lib/types/transaction";
 
 // A category's share of a split parent transaction, as returned by queries
 // that `include: { transactionSplits: { include: { transaction: true } } }`
@@ -44,7 +45,10 @@ export type BudgetWithRelations = SerializedBudget & {
     /** Month view of a continuous budget; never `hidden` here. */
     visibility?: MonthVisibility;
   })[];
-  transactions: Transaction[];
+  /** Income's category tags come with it (see `getIncomeFundsLabel`). */
+  transactions: (Transaction & {
+    splits?: TransactionSplitWithCategory[];
+  })[];
   cards?: (Card & {
     user: {
       id: string;
@@ -147,6 +151,8 @@ export interface UpdateBudgetData {
 
 export type BudgetCategories = (Category & {
   spentAmount: number;
+  fundedAmount: number;
+  fundedBy: Array<{ id: string; name: string | null; amount: number }>;
   transactions: Array<{
     id: string;
     name: string | null;
@@ -165,6 +171,10 @@ export type BudgetCategoryWithCategory = {
   group: string;
   allocatedAmount: number | null;
   spentAmount?: number;
+  /** Income tagged to this category (see `calculateCategoryFunding`). */
+  fundedAmount?: number;
+  /** Each income tagged to this category, with its share. */
+  fundedBy?: Array<{ id: string; name: string | null; amount: number }>;
   rollover: boolean;
   /** Month view of a continuous budget: balance rolled in from earlier months. */
   carry?: number;

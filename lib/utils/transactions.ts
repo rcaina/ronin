@@ -1,4 +1,4 @@
-import { CardType, TransactionType } from "@prisma/client";
+import { CardPaymentLeg, CardType, TransactionType } from "@prisma/client";
 import type { TransactionWithRelations } from "@/lib/types/transaction";
 
 export interface TransactionAmountDisplay {
@@ -13,36 +13,57 @@ export const isMoneyIn = (transactionType: TransactionType): boolean =>
   transactionType === TransactionType.INCOME ||
   transactionType === TransactionType.RETURN;
 
+const isCreditType = (cardType: CardType | null | undefined) =>
+  cardType === CardType.CREDIT || cardType === CardType.BUSINESS_CREDIT;
+
+/**
+ * Whether a CARD_PAYMENT row is the receiving side. Payments recorded before
+ * `paymentLeg` existed always went debit/cash to credit, so the credit side received.
+ */
+export const receivesCardPayment = (
+  cardType: CardType | null | undefined,
+  paymentLeg: CardPaymentLeg | null | undefined,
+): boolean =>
+  paymentLeg ? paymentLeg === CardPaymentLeg.TO : isCreditType(cardType);
+
 /**
  * Sign and color for a transaction amount, by what it does to the card it
- * sits on (`cardType` is null when it has no card):
- * - green "+": money or credit comes back (INCOME, RETURN, and a
- *   CARD_PAYMENT landing on a credit card)
- * - red "-": a credit card charge, which uses up available credit
- * - neutral "-": cash leaving a debit/cash card or no card (purchases and
- *   the paying side of a CARD_PAYMENT)
- * A negative stored amount flips the direction.
+ * sits on (`cardType` is null when it has no card): green "+" when money or
+ * credit comes in (INCOME, RETURN, the receiving side of a CARD_PAYMENT),
+ * red "-" for everything else. A negative stored amount flips the direction.
  */
 export const getCardTransactionDisplay = (
   transactionType: TransactionType,
   cardType: CardType | null | undefined,
   amount = 0,
+  paymentLeg?: CardPaymentLeg | null,
 ): TransactionAmountDisplay => {
-  const isCredit =
-    cardType === CardType.CREDIT || cardType === CardType.BUSINESS_CREDIT;
-
   const moneyIn =
     isMoneyIn(transactionType) ||
-    (transactionType === TransactionType.CARD_PAYMENT && isCredit);
+    (transactionType === TransactionType.CARD_PAYMENT &&
+      receivesCardPayment(cardType, paymentLeg));
 
-  if (moneyIn !== amount < 0) {
-    return { prefix: "+", colorClass: "text-green-600" };
-  }
-  return {
-    prefix: "-",
-    colorClass: isCredit ? "text-red-600" : "text-gray-900",
-  };
+  return moneyIn !== amount < 0
+    ? { prefix: "+", colorClass: "text-green-600" }
+    : { prefix: "-", colorClass: "text-red-600" };
 };
+
+/** A CARD_PAYMENT between two debit/cash cards is a transfer, not a card payment. */
+export const isTransfer = (
+  transaction: Pick<
+    TransactionWithRelations,
+    "transactionType" | "card" | "linkedTransaction"
+  >,
+): boolean =>
+  transaction.transactionType === TransactionType.CARD_PAYMENT &&
+  !!transaction.card &&
+  !!transaction.linkedTransaction?.card &&
+  !isCreditType(transaction.card.cardType) &&
+  !isCreditType(transaction.linkedTransaction.card.cardType);
+
+export const getCardPaymentLabel = (
+  transaction: Parameters<typeof isTransfer>[0],
+): string => (isTransfer(transaction) ? "Transfer" : "Card payment");
 
 const CANNOT_UNDO = "This action cannot be undone.";
 
@@ -50,13 +71,19 @@ const CANNOT_UNDO = "This action cannot be undone.";
 export const getDeleteTransactionMessage = (
   transaction?: Pick<
     TransactionWithRelations,
-    "transactionType" | "splits"
+    "transactionType" | "splits" | "card" | "linkedTransaction"
   > | null,
 ): string => {
   if (transaction?.transactionType === TransactionType.CARD_PAYMENT) {
-    return `This will delete the card payment '{itemName}' from both cards. ${CANNOT_UNDO}`;
+    return `This will delete the ${getCardPaymentLabel(transaction).toLowerCase()} '{itemName}' from both cards. ${CANNOT_UNDO}`;
   }
   const splitCount = transaction?.splits?.length ?? 0;
+  if (
+    splitCount > 0 &&
+    transaction?.transactionType === TransactionType.INCOME
+  ) {
+    return `This will delete the income '{itemName}' and take it out of the categories it funds. ${CANNOT_UNDO}`;
+  }
   return splitCount > 0
     ? `This will delete the transaction '{itemName}' and its ${splitCount} category splits. ${CANNOT_UNDO}`
     : `Are you sure you want to delete the transaction '{itemName}'? ${CANNOT_UNDO}`;
@@ -127,6 +154,14 @@ export const SPLIT_BADGE_CLASSES = "bg-accent text-primary";
 export const getSplitBadgeLabel = (splitCount: number): string =>
   `Split · ${splitCount} categor${splitCount === 1 ? "y" : "ies"}`;
 
+/** Label for income tagged to categories, e.g. "Funds Allowance" or "Funds 2 categories". */
+export const getIncomeFundsLabel = (
+  splits: Array<{ category?: { name: string } | null }>,
+): string =>
+  splits.length === 1 && splits[0]?.category
+    ? `Funds ${splits[0].category.name}`
+    : `Funds ${splits.length} categories`;
+
 /**
  * Badge classes for the small "Recurring" indicator shown next to a
  * transaction that was auto-posted by the recurring-transactions engine
@@ -144,7 +179,7 @@ export const TRANSACTION_TYPE_OPTIONS: Array<{
   { value: TransactionType.REGULAR, label: "Purchases" },
   { value: TransactionType.RETURN, label: "Returns" },
   { value: TransactionType.INCOME, label: "Income" },
-  { value: TransactionType.CARD_PAYMENT, label: "Card payments" },
+  { value: TransactionType.CARD_PAYMENT, label: "Card payments and transfers" },
 ];
 
 export const ALL_TRANSACTION_TYPES = TRANSACTION_TYPE_OPTIONS.map(

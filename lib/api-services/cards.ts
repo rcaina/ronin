@@ -1,4 +1,10 @@
-import { type User, type Card, type CardType, Prisma } from "@prisma/client";
+import {
+  type User,
+  type Card,
+  type CardType,
+  Prisma,
+  TransactionType,
+} from "@prisma/client";
 import type { PrismaClientTx } from "../prisma";
 import type {
   createCardSchema,
@@ -50,6 +56,7 @@ export async function getCards(
     select: {
       amount: true,
       transactionType: true,
+      paymentLeg: true,
     },
   };
 
@@ -140,6 +147,7 @@ export async function getCardById(
     select: {
       amount: true,
       transactionType: true,
+      paymentLeg: true,
       occurredAt: true,
       createdAt: true,
     },
@@ -551,6 +559,50 @@ export async function collapseBudgetCopies(
   return folded;
 }
 
+/** Each card payment or transfer, as its two leg ids, that merging `mergeIds` would put on one card. */
+async function findCollapsedCardPayments(
+  tx: PrismaClientTx,
+  accountId: string,
+  mergeIds: string[],
+): Promise<[string, string][]> {
+  const legs = await tx.transaction.findMany({
+    where: {
+      accountId,
+      deleted: null,
+      transactionType: TransactionType.CARD_PAYMENT,
+      card: {
+        OR: [
+          { id: { in: mergeIds } },
+          { defaultCardId: { in: mergeIds }, deleted: null },
+        ],
+      },
+    },
+    select: {
+      id: true,
+      linkedTransactionId: true,
+      card: { select: { budgetId: true } },
+    },
+  });
+
+  // After the merge the general cards are one card, and each budget's copies fold into one.
+  const cardAfterMerge = new Map(
+    legs.map((leg) => [leg.id, leg.card?.budgetId ?? "general"]),
+  );
+  // Keyed by the sorted pair, since both legs usually link to each other.
+  const collapsed = new Map<string, [string, string]>();
+  for (const leg of legs) {
+    const partnerId = leg.linkedTransactionId;
+    if (
+      partnerId &&
+      cardAfterMerge.get(partnerId) === cardAfterMerge.get(leg.id)
+    ) {
+      const pair = [leg.id, partnerId].sort() as [string, string];
+      collapsed.set(pair.join("|"), pair);
+    }
+  }
+  return [...collapsed.values()];
+}
+
 // Merge two or more of the requesting user's own general (template) cards
 // into one they explicitly choose as the survivor. Any budget cards or
 // transactions linked to the sources are repointed at the survivor (mirroring
@@ -558,7 +610,11 @@ export async function collapseBudgetCopies(
 // renamed), then the sources are soft-deleted.
 export async function mergeCards(
   tx: PrismaClientTx,
-  { sourceIds, targetId }: z.infer<typeof mergeCardsSchema>,
+  {
+    sourceIds,
+    targetId,
+    deleteCollapsedTransfers,
+  }: z.infer<typeof mergeCardsSchema>,
   user: User & { accountId: string },
 ): Promise<Card> {
   await lockAccountCards(tx, user.accountId);
@@ -586,6 +642,31 @@ export async function mergeCards(
   const target = requireOwnedGeneralCard(targetId);
   for (const sourceId of sourceIds) {
     requireOwnedGeneralCard(sourceId);
+  }
+
+  // A card payment needs two cards, so one whose legs would land on the same card is deleted or the merge refused.
+  const collapsedPairs = await findCollapsedCardPayments(tx, user.accountId, [
+    ...sourceIds,
+    targetId,
+  ]);
+  if (collapsedPairs.length > 0) {
+    if (!deleteCollapsedTransfers) {
+      const collapsedTransfers = collapsedPairs.length;
+      throw new HttpError(
+        `Merging would put both sides of ${collapsedTransfers} card payment${collapsedTransfers === 1 ? "" : "s"} or transfer${collapsedTransfers === 1 ? "" : "s"} on one card`,
+        409,
+        { collapsedTransfers },
+      );
+    }
+    await tx.transaction.updateMany({
+      where: {
+        id: { in: collapsedPairs.flat() },
+        accountId: user.accountId,
+        deleted: null,
+        transactionType: TransactionType.CARD_PAYMENT,
+      },
+      data: { deleted: new Date() },
+    });
   }
 
   // Repoint budget cards linked to the merged-away cards, syncing their
@@ -682,6 +763,7 @@ export const getCardTransactions = async (
           cardType: true,
         },
       },
+      linkedTransaction: { select: { card: { select: { cardType: true } } } },
       user: {
         select: {
           id: true,

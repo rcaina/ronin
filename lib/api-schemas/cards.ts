@@ -29,6 +29,7 @@ export const mergeCardsSchema = z
   .object({
     sourceIds: z.array(z.string().min(1)).min(1),
     targetId: z.string().min(1),
+    deleteCollapsedTransfers: z.boolean().optional(),
   })
   .refine((data) => !data.sourceIds.includes(data.targetId), {
     message: "targetId must not be one of the sourceIds",

@@ -339,6 +339,27 @@ describe("computeCarry", () => {
     expect(computeCarry(overspent, "2026-11")).toBe(-50);
   });
 
+  it("carries income tagged to the category in earlier months", () => {
+    const allowance = category({
+      createdAt: new Date("2026-10-01T00:00:00.000Z"),
+      transactions: [spend("2026-10-20T00:00:00.000Z", 320)],
+      transactionSplits: [
+        {
+          amount: 50,
+          transaction: {
+            transactionType: TransactionType.INCOME,
+            amount: 50,
+            occurredAt: "2026-10-05T00:00:00.000Z",
+            createdAt: "2026-10-05T00:00:00.000Z",
+          },
+        },
+      ],
+    });
+
+    // Oct: 300 planned + 50 funded - 320 spent.
+    expect(computeCarry(allowance, "2026-11")).toBe(30);
+  });
+
   it("starts at the earliest transaction when it predates the category", () => {
     const backdated = category({
       createdAt: new Date("2026-11-01T00:00:00.000Z"),
@@ -355,6 +376,26 @@ describe("calculateReadyToAssign", () => {
 
     expect(calculateReadyToAssign(2000.5, planned)).toBe(800.5);
     expect(calculateReadyToAssign(1000, planned)).toBe(-200);
+  });
+
+  it("leaves income tagged to a category out of what's ready to assign", () => {
+    const planned = [
+      {
+        allocatedAmount: 100,
+        transactionSplits: [
+          {
+            amount: 50,
+            transaction: {
+              transactionType: TransactionType.INCOME,
+              amount: 50,
+            },
+          },
+        ],
+      },
+    ];
+
+    // The tagged $50 is in income and already sits in the category.
+    expect(calculateReadyToAssign(1050, planned)).toBe(900);
   });
 });
 

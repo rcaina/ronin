@@ -5,7 +5,11 @@ import {
   type Category,
   type Transaction,
 } from "@prisma/client";
-import { getSplitSpending, type SpendingSplit } from "@/lib/utils/spending";
+import {
+  calculateCategoryFunding,
+  getSplitSpending,
+  type SpendingSplit,
+} from "@/lib/utils/spending";
 
 // budget region
 
@@ -40,7 +44,9 @@ export const formatBudgetCategories = (
     // Split parents' share of this category's spend — the parent transaction
     // (categoryId = null) carries the sign-determining type, so it isn't
     // counted in `transactions` above. See lib/utils/spending.ts.
-    transactionSplits?: SpendingSplit[];
+    transactionSplits?: (SpendingSplit & {
+      transaction: { id: string; name: string | null };
+    })[];
   })[],
 ) => {
   // Calculate spent amount for each category
@@ -71,6 +77,17 @@ export const formatBudgetCategories = (
     return {
       ...categoryFields,
       spentAmount: transactionsSpent + splitsSpent,
+      fundedAmount: calculateCategoryFunding({ transactionSplits }),
+      fundedBy: (transactionSplits ?? [])
+        .filter(
+          (split) =>
+            split.transaction.transactionType === TransactionType.INCOME,
+        )
+        .map((split) => ({
+          id: split.transaction.id,
+          name: split.transaction.name,
+          amount: split.amount,
+        })),
       // Keep transactions for UI display
       transactions: category.transactions.map((transaction) => ({
         id: transaction.id,

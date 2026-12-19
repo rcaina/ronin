@@ -126,6 +126,9 @@ export const useMergeCards = () => {
     mutationFn: (data: MergeCardsRequest) => mergeCards(data),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["cards"] });
+      void queryClient.invalidateQueries({ queryKey: ["transactions"] });
+      void queryClient.invalidateQueries({ queryKey: ["allTransactions"] });
+      void queryClient.invalidateQueries({ queryKey: ["budgetTransactions"] });
       void queryClient.invalidateQueries({ queryKey: ["budgetCards"] });
       void queryClient.invalidateQueries({ queryKey: ["budget"] });
     },

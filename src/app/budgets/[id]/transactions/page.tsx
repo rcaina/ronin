@@ -63,7 +63,9 @@ import {
   isEveryTransactionType,
   parseTransactionTypesParam,
   SPLIT_BADGE_CLASSES,
+  getIncomeFundsLabel,
   getSplitBadgeLabel,
+  getCardPaymentLabel,
   getCardTransactionDisplay,
   idsToDelete,
   getDeleteTransactionMessage,
@@ -369,14 +371,20 @@ const BudgetTransactionsPageContent = () => {
       { id: string; name: string; group: string; actualCategoryId: string }
     >();
     transactions.forEach((t) => {
-      if (t.category && !uniqueCategories.has(t.category.id)) {
-        uniqueCategories.set(t.category.id, {
-          id: t.category.id,
-          name: t.category.name,
-          group: t.category.group,
-          actualCategoryId: t.category.id,
-        });
-      }
+      const transactionCategories = [
+        ...(t.category ? [t.category] : []),
+        ...(t.splits?.map((split) => split.category) ?? []),
+      ];
+      transactionCategories.forEach((category) => {
+        if (!uniqueCategories.has(category.id)) {
+          uniqueCategories.set(category.id, {
+            id: category.id,
+            name: category.name,
+            group: category.group,
+            actualCategoryId: category.id,
+          });
+        }
+      });
     });
     return Array.from(uniqueCategories.values()).sort((a, b) =>
       a.name.localeCompare(b.name),
@@ -908,6 +916,7 @@ const BudgetTransactionsPageContent = () => {
                     transaction.transactionType,
                     transaction.card?.cardType,
                     transaction.amount,
+                    transaction.paymentLeg,
                   );
                   const isSplitExpanded = expandedSplitIds.has(transaction.id);
 
@@ -986,11 +995,16 @@ const BudgetTransactionsPageContent = () => {
                               >
                                 {transaction.transactionType ===
                                 TransactionType.CARD_PAYMENT
-                                  ? "Card payment"
+                                  ? getCardPaymentLabel(transaction)
                                   : hasSplits
-                                    ? getSplitBadgeLabel(
-                                        transaction.splits?.length ?? 0,
-                                      )
+                                    ? transaction.transactionType ===
+                                      TransactionType.INCOME
+                                      ? getIncomeFundsLabel(
+                                          transaction.splits ?? [],
+                                        )
+                                      : getSplitBadgeLabel(
+                                          transaction.splits?.length ?? 0,
+                                        )
                                     : transaction.transactionType ===
                                           TransactionType.INCOME &&
                                         !transaction.category

@@ -1,22 +1,26 @@
 import {
   type Prisma,
   type User,
+  CardPaymentLeg,
   CardType,
   TransactionType,
 } from "@prisma/client";
-import type {
-  CreateTransactionSchema,
-  UpdateTransactionSchema,
-  CreateCardPaymentSchema,
-  UpdateCardPaymentSchema,
-  CreateTransactionsBatchSchema,
-  TransactionSplitInput,
+import {
+  normalizeSplits,
+  splitsRefusal,
+  type CreateTransactionSchema,
+  type UpdateTransactionSchema,
+  type CreateCardPaymentSchema,
+  type UpdateCardPaymentSchema,
+  type CreateTransactionsBatchSchema,
+  type TransactionSplitInput,
 } from "@/lib/api-schemas/transactions";
 import type { PrismaClientTx } from "../prisma";
 import { HttpError } from "../errors";
 import { lockAccountCards } from "./cards";
-import { roundToCents } from "../utils";
 import { toIsoDateString } from "../utils/csv";
+import { receivesCardPayment } from "../utils/transactions";
+import { isDebitCard } from "../utils/cards";
 import {
   duplicateKey,
   normalizeName,
@@ -28,6 +32,14 @@ import {
 // (with its default category), so callers never need a second fetch to
 // render a split breakdown. Exported so other services querying Transaction
 // directly (e.g. getCardTransactions in cards.ts) can reuse the same shape.
+/**
+ * Budget-level transactions: drops split purchases, which are category spending.
+ * Split income stays; its splits only tag categories it funds.
+ */
+export const notSplitSpendingWhere = {
+  OR: [{ splits: { none: {} } }, { transactionType: TransactionType.INCOME }],
+} satisfies Prisma.TransactionWhereInput;
+
 export const splitsInclude = {
   splits: {
     include: {
@@ -48,20 +60,9 @@ const transactionInclude = {
   },
   Budget: true,
   card: { select: { cardType: true } },
+  linkedTransaction: { select: { card: { select: { cardType: true } } } },
   ...splitsInclude,
 } as const;
-
-// Split legs must sum to the transaction's total amount, within a
-// sub-cent floating point tolerance (mirrors the zod schema check).
-function splitsSumMatchesAmount(
-  splits: Array<Pick<TransactionSplitInput, "amount">>,
-  amount: number,
-): boolean {
-  const sum = roundToCents(
-    splits.reduce((total, split) => total + split.amount, 0),
-  );
-  return Math.abs(sum - roundToCents(amount)) < 0.005;
-}
 
 // Every split categoryId must belong to the transaction's own budget.
 async function validateSplitCategoriesBelongToBudget(
@@ -344,6 +345,13 @@ export const assertOwnedCard = async (
   return card;
 };
 
+// Ready to Assign only counts income on a debit card, so only that income may fund categories.
+const assertIncomeCanFund = (card: { cardType: CardType } | null) => {
+  if (!card || !isDebitCard(card)) {
+    throw new HttpError("Only income on a debit card can fund a category", 400);
+  }
+};
+
 const isCreditCardType = (cardType: CardType | undefined) =>
   cardType === CardType.CREDIT || cardType === CardType.BUSINESS_CREDIT;
 
@@ -355,13 +363,13 @@ const assertCardPaymentCards = async (
   toCardId: string,
   budgetId: string,
 ) => {
+  if (fromCardId === toCardId) {
+    throw new HttpError("Pick two different cards", 400);
+  }
   const from = await assertOwnedCard(tx, accountId, fromCardId, budgetId);
-  const to = await assertOwnedCard(tx, accountId, toCardId, budgetId);
-  if (isCreditCardType(from.cardType) || !isCreditCardType(to.cardType)) {
-    throw new HttpError(
-      "A card payment goes from a debit or cash card to a credit card",
-      400,
-    );
+  await assertOwnedCard(tx, accountId, toCardId, budgetId);
+  if (isCreditCardType(from.cardType)) {
+    throw new HttpError("Money can only move out of a debit or cash card", 400);
   }
 };
 
@@ -416,8 +424,11 @@ const insertTransaction = async (
       data.budgetId,
     );
   }
-  if (nonEmpty(data.cardId)) {
-    await assertOwnedCard(tx, user.accountId, data.cardId, data.budgetId);
+  const card = nonEmpty(data.cardId)
+    ? await assertOwnedCard(tx, user.accountId, data.cardId, data.budgetId)
+    : null;
+  if (hasSplits && data.transactionType === TransactionType.INCOME) {
+    assertIncomeCanFund(card);
   }
 
   // Create the transaction first
@@ -489,7 +500,7 @@ export async function updateTransaction(
       categoryId: true,
       cardId: true,
       transactionType: true,
-      _count: { select: { splits: true } },
+      splits: { select: { amount: true } },
     },
   });
   if (!current) {
@@ -511,13 +522,15 @@ export async function updateTransaction(
   }
 
   const hasSplits = !!data.splits && data.splits.length > 0;
-  const clearsSplits = !hasSplits && nonEmpty(data.categoryId);
+  // `splits: []` clears an income's category tags.
+  const clearsSplits =
+    !hasSplits && (data.splits !== undefined || nonEmpty(data.categoryId));
 
   const finalBudgetId = data.budgetId ?? current.budgetId;
   const movesBudget = finalBudgetId !== current.budgetId;
   if (movesBudget) {
     await assertWritableBudget(tx, user.accountId, finalBudgetId);
-    if (current._count.splits > 0 && !hasSplits && !clearsSplits) {
+    if (current.splits.length > 0 && !hasSplits && !clearsSplits) {
       throw new HttpError(
         "Moving a split transaction to another budget requires new splits or a category",
         400,
@@ -540,83 +553,65 @@ export async function updateTransaction(
     );
   }
   const finalCardId = data.cardId ?? current.cardId;
-  if (
-    nonEmpty(finalCardId) &&
-    (movesBudget || finalCardId !== current.cardId)
-  ) {
-    await assertOwnedCard(tx, user.accountId, finalCardId, finalBudgetId);
-  }
+  const checkedCard =
+    nonEmpty(finalCardId) && (movesBudget || finalCardId !== current.cardId)
+      ? await assertOwnedCard(tx, user.accountId, finalCardId, finalBudgetId)
+      : undefined;
 
-  if (hasSplits) {
-    // Re-check §2 invariants against the final state (payload value if
-    // provided, otherwise the value already stored on the row).
-    const finalTransactionType =
-      data.transactionType ?? current.transactionType;
-    const finalAmount = data.amount ?? current.amount;
-
-    if (
-      finalTransactionType !== TransactionType.REGULAR &&
-      finalTransactionType !== TransactionType.RETURN
-    ) {
-      throw new HttpError(
-        "Splits are only supported for REGULAR or RETURN transactions",
-        400,
-      );
+  const finalTransactionType = data.transactionType ?? current.transactionType;
+  const finalAmount = data.amount ?? current.amount;
+  const splits =
+    data.splits && normalizeSplits(finalTransactionType, data.splits);
+  if (splits !== undefined) {
+    const refusal = splitsRefusal(finalTransactionType, splits, finalAmount);
+    if (refusal) throw new HttpError(refusal.message, 400);
+    if (hasSplits) {
+      await validateSplitCategoriesBelongToBudget(tx, finalBudgetId, splits);
     }
-
-    if (!splitsSumMatchesAmount(data.splits!, finalAmount)) {
-      throw new HttpError(
-        "Split amounts must sum to the transaction amount",
-        400,
-      );
-    }
-
-    await validateSplitCategoriesBelongToBudget(
-      tx,
-      finalBudgetId,
-      data.splits!,
-    );
   } else if (
     !clearsSplits &&
     (data.amount !== undefined || data.transactionType !== undefined)
   ) {
-    // The payload neither replaces nor clears splits, but touches a field the
-    // split invariants depend on. If the stored row is a split transaction,
-    // the update must keep splits summing to the amount and the type
-    // splittable — otherwise callers must send new splits (or a categoryId).
-    const existing = await tx.transaction.findFirst({
-      where: {
-        id,
-        accountId: user.accountId,
-        deleted: null,
-      },
-      select: {
-        splits: { select: { amount: true } },
-      },
-    });
-
-    if (existing && existing.splits.length > 0) {
+    // The payload keeps the stored splits but changes a field they depend on.
+    if (current.splits.length > 0) {
+      // Income splits fund categories and purchase splits spend from them, so
+      // the same rows can't silently switch meaning.
       if (
-        data.transactionType !== undefined &&
-        data.transactionType !== TransactionType.REGULAR &&
-        data.transactionType !== TransactionType.RETURN
+        (finalTransactionType === TransactionType.INCOME) !==
+        (current.transactionType === TransactionType.INCOME)
       ) {
         throw new HttpError(
-          "Splits are only supported for REGULAR or RETURN transactions",
+          "Changing between income and spending needs new splits or a category",
           400,
         );
       }
-
-      if (
-        data.amount !== undefined &&
-        !splitsSumMatchesAmount(existing.splits, data.amount)
-      ) {
-        throw new HttpError(
-          "Changing the amount of a split transaction requires updated splits that sum to the new amount",
-          400,
-        );
-      }
+      const refusal = splitsRefusal(
+        finalTransactionType,
+        current.splits,
+        finalAmount,
+      );
+      if (refusal) throw new HttpError(refusal.message, 400);
     }
+  }
+
+  const fundsAfterUpdate =
+    finalTransactionType === TransactionType.INCOME &&
+    (hasSplits ||
+      (data.splits === undefined &&
+        !clearsSplits &&
+        current.splits.length > 0));
+  if (fundsAfterUpdate) {
+    assertIncomeCanFund(
+      checkedCard ??
+        (nonEmpty(finalCardId)
+          ? await assertOwnedCard(
+              tx,
+              user.accountId,
+              finalCardId,
+              finalBudgetId,
+            )
+          : null),
+    );
   }
 
   return await tx.transaction.update({
@@ -651,7 +646,7 @@ export async function updateTransaction(
             splits: {
               deleteMany: {},
               createMany: {
-                data: data.splits!.map((split) => ({
+                data: splits!.map((split) => ({
                   categoryId: split.categoryId,
                   amount: split.amount,
                   note: split.note,
@@ -710,8 +705,7 @@ export async function createCardPayment(
 
   // Create two linked transactions, both storing the positive payment amount
   // (enforced by createCardPaymentSchema). Card balance math interprets a
-  // CARD_PAYMENT as money out on the source (debit/cash) card and as a
-  // balance reduction on the destination (credit) card.
+  // CARD_PAYMENT by its paymentLeg: money out on the FROM card, money in on the TO card.
   const fromTransaction = await tx.transaction.create({
     data: {
       name: data.name ?? `Payment from ${data.fromCardId}`,
@@ -723,6 +717,7 @@ export async function createCardPayment(
       accountId: user.accountId,
       userId: user.id,
       transactionType: TransactionType.CARD_PAYMENT,
+      paymentLeg: CardPaymentLeg.FROM,
       createdAt: data.createdAt ? new Date(data.createdAt) : new Date(),
       occurredAt: data.occurredAt ? new Date(data.occurredAt) : undefined,
     },
@@ -740,6 +735,7 @@ export async function createCardPayment(
       accountId: user.accountId,
       userId: user.id,
       transactionType: TransactionType.CARD_PAYMENT,
+      paymentLeg: CardPaymentLeg.TO,
       linkedTransactionId: fromTransaction.id, // Link to the source transaction
       createdAt: data.createdAt ? new Date(data.createdAt) : new Date(),
       occurredAt: data.occurredAt ? new Date(data.occurredAt) : undefined,
@@ -769,9 +765,10 @@ const cardPaymentLegSelect = {
   occurredAt: true,
   linkedTransactionId: true,
   card: { select: { cardType: true } },
+  paymentLeg: true,
 } as const;
 
-/** Both legs of the card payment that `id` (either leg) belongs to; the leg on a credit card is `to`. */
+/** Both legs of the card payment that `id` (either leg) belongs to, split by which side receives. */
 export async function getCardPaymentPair(
   tx: PrismaClientTx,
   accountId: string,
@@ -812,15 +809,16 @@ export async function getCardPaymentPair(
     );
   }
 
-  const isCreditLeg = (l: typeof leg) => isCreditCardType(l.card?.cardType);
-  if (isCreditLeg(leg) === isCreditLeg(partner)) {
+  const receives = (l: typeof leg) =>
+    receivesCardPayment(l.card?.cardType, l.paymentLeg);
+  if (receives(leg) === receives(partner)) {
     throw new HttpError(
-      "Card payment must move money from a debit or cash card to a credit card",
+      "Can't tell which side of this payment sent the money. Delete it and record it again.",
       409,
     );
   }
 
-  return isCreditLeg(leg)
+  return receives(leg)
     ? { from: partner, to: leg }
     : { from: leg, to: partner };
 }
@@ -851,12 +849,16 @@ export async function updateCardPayment(
 
   const fromTransaction = await tx.transaction.update({
     where: { id: from.id, accountId: user.accountId, deleted: null },
-    data: { ...shared, cardId: data.fromCardId },
+    data: {
+      ...shared,
+      cardId: data.fromCardId,
+      paymentLeg: CardPaymentLeg.FROM,
+    },
     include: transactionInclude,
   });
   const toTransaction = await tx.transaction.update({
     where: { id: to.id, accountId: user.accountId, deleted: null },
-    data: { ...shared, cardId: data.toCardId },
+    data: { ...shared, cardId: data.toCardId, paymentLeg: CardPaymentLeg.TO },
     include: transactionInclude,
   });
 
