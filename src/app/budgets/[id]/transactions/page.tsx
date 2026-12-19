@@ -63,6 +63,7 @@ import {
   isEveryTransactionType,
   parseTransactionTypesParam,
   SPLIT_BADGE_CLASSES,
+  getIncomeFundsLabel,
   getSplitBadgeLabel,
   getCardPaymentLabel,
   getCardTransactionDisplay,
@@ -990,9 +991,14 @@ const BudgetTransactionsPageContent = () => {
                                 TransactionType.CARD_PAYMENT
                                   ? getCardPaymentLabel(transaction)
                                   : hasSplits
-                                    ? getSplitBadgeLabel(
-                                        transaction.splits?.length ?? 0,
-                                      )
+                                    ? transaction.transactionType ===
+                                      TransactionType.INCOME
+                                      ? getIncomeFundsLabel(
+                                          transaction.splits ?? [],
+                                        )
+                                      : getSplitBadgeLabel(
+                                          transaction.splits?.length ?? 0,
+                                        )
                                     : transaction.transactionType ===
                                           TransactionType.INCOME &&
                                         !transaction.category

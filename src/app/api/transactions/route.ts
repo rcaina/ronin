@@ -14,7 +14,7 @@ import {
   isBudgetWriteLocked,
   paymentRequired,
 } from "@/lib/api-services/entitlements";
-import { canSplitTransactions } from "@/lib/utils/entitlements";
+import { canSplitTransactions, isPremiumSplit } from "@/lib/utils/entitlements";
 
 export const GET = withUser({
   GET: withUserErrorHandling(
@@ -84,10 +84,7 @@ export const POST = withUser({
         return paymentRequired(BUDGET_LOCKED_REASON);
       }
 
-      if (
-        validationResult.data.splits &&
-        validationResult.data.splits.length > 0
-      ) {
+      if (isPremiumSplit(validationResult.data.splits)) {
         const account = await getAccountEntitlements(prisma, user.accountId);
         const entitlementCheck = canSplitTransactions(account);
         if (!entitlementCheck.allowed) {

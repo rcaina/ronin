@@ -5,18 +5,18 @@ import {
   CardType,
   TransactionType,
 } from "@prisma/client";
-import type {
-  CreateTransactionSchema,
-  UpdateTransactionSchema,
-  CreateCardPaymentSchema,
-  UpdateCardPaymentSchema,
-  CreateTransactionsBatchSchema,
-  TransactionSplitInput,
+import {
+  splitsRefusal,
+  type CreateTransactionSchema,
+  type UpdateTransactionSchema,
+  type CreateCardPaymentSchema,
+  type UpdateCardPaymentSchema,
+  type CreateTransactionsBatchSchema,
+  type TransactionSplitInput,
 } from "@/lib/api-schemas/transactions";
 import type { PrismaClientTx } from "../prisma";
 import { HttpError } from "../errors";
 import { lockAccountCards } from "./cards";
-import { roundToCents } from "../utils";
 import { toIsoDateString } from "../utils/csv";
 import { receivesCardPayment } from "../utils/transactions";
 import {
@@ -30,6 +30,14 @@ import {
 // (with its default category), so callers never need a second fetch to
 // render a split breakdown. Exported so other services querying Transaction
 // directly (e.g. getCardTransactions in cards.ts) can reuse the same shape.
+/**
+ * Budget-level transactions: drops split purchases, which are category spending.
+ * Split income stays; its splits only tag categories it funds.
+ */
+export const notSplitSpendingWhere = {
+  OR: [{ splits: { none: {} } }, { transactionType: TransactionType.INCOME }],
+} satisfies Prisma.TransactionWhereInput;
+
 export const splitsInclude = {
   splits: {
     include: {
@@ -53,18 +61,6 @@ const transactionInclude = {
   linkedTransaction: { select: { card: { select: { cardType: true } } } },
   ...splitsInclude,
 } as const;
-
-// Split legs must sum to the transaction's total amount, within a
-// sub-cent floating point tolerance (mirrors the zod schema check).
-function splitsSumMatchesAmount(
-  splits: Array<Pick<TransactionSplitInput, "amount">>,
-  amount: number,
-): boolean {
-  const sum = roundToCents(
-    splits.reduce((total, split) => total + split.amount, 0),
-  );
-  return Math.abs(sum - roundToCents(amount)) < 0.005;
-}
 
 // Every split categoryId must belong to the transaction's own budget.
 async function validateSplitCategoriesBelongToBudget(
@@ -492,7 +488,7 @@ export async function updateTransaction(
       categoryId: true,
       cardId: true,
       transactionType: true,
-      _count: { select: { splits: true } },
+      splits: { select: { amount: true } },
     },
   });
   if (!current) {
@@ -514,13 +510,15 @@ export async function updateTransaction(
   }
 
   const hasSplits = !!data.splits && data.splits.length > 0;
-  const clearsSplits = !hasSplits && nonEmpty(data.categoryId);
+  // `splits: []` clears an income's category tags.
+  const clearsSplits =
+    !hasSplits && (data.splits !== undefined || nonEmpty(data.categoryId));
 
   const finalBudgetId = data.budgetId ?? current.budgetId;
   const movesBudget = finalBudgetId !== current.budgetId;
   if (movesBudget) {
     await assertWritableBudget(tx, user.accountId, finalBudgetId);
-    if (current._count.splits > 0 && !hasSplits && !clearsSplits) {
+    if (current.splits.length > 0 && !hasSplits && !clearsSplits) {
       throw new HttpError(
         "Moving a split transaction to another budget requires new splits or a category",
         400,
@@ -550,75 +548,45 @@ export async function updateTransaction(
     await assertOwnedCard(tx, user.accountId, finalCardId, finalBudgetId);
   }
 
-  if (hasSplits) {
-    // Re-check §2 invariants against the final state (payload value if
-    // provided, otherwise the value already stored on the row).
-    const finalTransactionType =
-      data.transactionType ?? current.transactionType;
-    const finalAmount = data.amount ?? current.amount;
-
-    if (
-      finalTransactionType !== TransactionType.REGULAR &&
-      finalTransactionType !== TransactionType.RETURN
-    ) {
-      throw new HttpError(
-        "Splits are only supported for REGULAR or RETURN transactions",
-        400,
-      );
-    }
-
-    if (!splitsSumMatchesAmount(data.splits!, finalAmount)) {
-      throw new HttpError(
-        "Split amounts must sum to the transaction amount",
-        400,
-      );
-    }
-
-    await validateSplitCategoriesBelongToBudget(
-      tx,
-      finalBudgetId,
-      data.splits!,
+  const finalTransactionType = data.transactionType ?? current.transactionType;
+  const finalAmount = data.amount ?? current.amount;
+  if (data.splits !== undefined) {
+    const refusal = splitsRefusal(
+      finalTransactionType,
+      data.splits,
+      finalAmount,
     );
+    if (refusal) throw new HttpError(refusal.message, 400);
+    if (hasSplits) {
+      await validateSplitCategoriesBelongToBudget(
+        tx,
+        finalBudgetId,
+        data.splits,
+      );
+    }
   } else if (
     !clearsSplits &&
     (data.amount !== undefined || data.transactionType !== undefined)
   ) {
-    // The payload neither replaces nor clears splits, but touches a field the
-    // split invariants depend on. If the stored row is a split transaction,
-    // the update must keep splits summing to the amount and the type
-    // splittable — otherwise callers must send new splits (or a categoryId).
-    const existing = await tx.transaction.findFirst({
-      where: {
-        id,
-        accountId: user.accountId,
-        deleted: null,
-      },
-      select: {
-        splits: { select: { amount: true } },
-      },
-    });
-
-    if (existing && existing.splits.length > 0) {
+    // The payload keeps the stored splits but changes a field they depend on.
+    if (current.splits.length > 0) {
+      // Income splits fund categories and purchase splits spend from them, so
+      // the same rows can't silently switch meaning.
       if (
-        data.transactionType !== undefined &&
-        data.transactionType !== TransactionType.REGULAR &&
-        data.transactionType !== TransactionType.RETURN
+        (finalTransactionType === TransactionType.INCOME) !==
+        (current.transactionType === TransactionType.INCOME)
       ) {
         throw new HttpError(
-          "Splits are only supported for REGULAR or RETURN transactions",
+          "Changing between income and spending needs new splits or a category",
           400,
         );
       }
-
-      if (
-        data.amount !== undefined &&
-        !splitsSumMatchesAmount(existing.splits, data.amount)
-      ) {
-        throw new HttpError(
-          "Changing the amount of a split transaction requires updated splits that sum to the new amount",
-          400,
-        );
-      }
+      const refusal = splitsRefusal(
+        finalTransactionType,
+        current.splits,
+        finalAmount,
+      );
+      if (refusal) throw new HttpError(refusal.message, 400);
     }
   }
 

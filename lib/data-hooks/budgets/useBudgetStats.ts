@@ -4,6 +4,7 @@ import { roundToCents } from "@/lib/utils";
 import {
   calculateAverageSpendingByWeekday,
   calculateBudgetSpent,
+  calculateCategoryAvailable,
   calculateCategorySpent,
   calculateSpendingPercentage,
   calculateTotalIncome,
@@ -60,7 +61,7 @@ export const useBudgetDetailStats = (
     return (budget.categories ?? [])
       .map((category) => {
         const spent = calculateCategorySpent(category);
-        const allocated = category.allocatedAmount ?? 0;
+        const allocated = calculateCategoryAvailable(category);
         return {
           name:
             category.name.length > 12

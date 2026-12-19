@@ -1,7 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import type { PrismaClientTx } from "../prisma";
 import { HttpError } from "../errors";
-import { calculateCategorySpent } from "../utils/spending";
+import {
+  calculateCategoryAvailable,
+  calculateCategorySpent,
+} from "../utils/spending";
 import {
   effectivePlanned,
   getMonthWindow,
@@ -351,7 +354,7 @@ export const evaluateBudgetNotificationsForAccount = async (
         categoryId: category.id,
         categoryName: category.name,
         budgetId: budget.id,
-        allocatedAmount: category.allocatedAmount,
+        allocatedAmount: calculateCategoryAvailable(category),
         spent: calculateCategorySpent(category),
         ...(isContinuous && { month }),
       });

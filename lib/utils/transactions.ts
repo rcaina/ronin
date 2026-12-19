@@ -78,6 +78,12 @@ export const getDeleteTransactionMessage = (
     return `This will delete the ${getCardPaymentLabel(transaction).toLowerCase()} '{itemName}' from both cards. ${CANNOT_UNDO}`;
   }
   const splitCount = transaction?.splits?.length ?? 0;
+  if (
+    splitCount > 0 &&
+    transaction?.transactionType === TransactionType.INCOME
+  ) {
+    return `This will delete the income '{itemName}' and take it out of the categories it funds. ${CANNOT_UNDO}`;
+  }
   return splitCount > 0
     ? `This will delete the transaction '{itemName}' and its ${splitCount} category splits. ${CANNOT_UNDO}`
     : `Are you sure you want to delete the transaction '{itemName}'? ${CANNOT_UNDO}`;
@@ -147,6 +153,14 @@ export const SPLIT_BADGE_CLASSES = "bg-accent text-primary";
 /** Label for the split badge, e.g. "Split · 3 categories". */
 export const getSplitBadgeLabel = (splitCount: number): string =>
   `Split · ${splitCount} categor${splitCount === 1 ? "y" : "ies"}`;
+
+/** Label for income tagged to categories, e.g. "Funds Allowance" or "Funds 2 categories". */
+export const getIncomeFundsLabel = (
+  splits: Array<{ category?: { name: string } | null }>,
+): string =>
+  splits.length === 1 && splits[0]?.category
+    ? `Funds ${splits[0].category.name}`
+    : `Funds ${splits.length} categories`;
 
 /**
  * Badge classes for the small "Recurring" indicator shown next to a

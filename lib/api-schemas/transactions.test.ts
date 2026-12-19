@@ -81,10 +81,38 @@ describe("createTransactionSchema splits", () => {
     expect(result.success).toBe(true);
   });
 
-  it("rejects splits on an INCOME transaction", () => {
+  it("accepts income tagged to one category for less than its amount", () => {
     const result = createTransactionSchema.safeParse({
       ...baseCreate,
       transactionType: TransactionType.INCOME,
+      splits: [{ categoryId: "cat-1", amount: 10 }],
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects income splits that add up to more than the income", () => {
+    const result = createTransactionSchema.safeParse({
+      ...baseCreate,
+      transactionType: TransactionType.INCOME,
+      splits: [
+        { categoryId: "cat-1", amount: 20 },
+        { categoryId: "cat-2", amount: 10.01 },
+      ],
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(
+        result.error.issues.some((issue) => issue.path.includes("splits")),
+      ).toBe(true);
+    }
+  });
+
+  it("rejects splits on a card payment", () => {
+    const result = createTransactionSchema.safeParse({
+      ...baseCreate,
+      transactionType: TransactionType.CARD_PAYMENT,
       splits: [
         { categoryId: "cat-1", amount: 10 },
         { categoryId: "cat-2", amount: 20 },

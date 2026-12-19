@@ -34,9 +34,12 @@ import {
 import { formatCurrency, roundToCents } from "@/lib/utils";
 import { isDebitCard } from "@/lib/utils/cards";
 import {
+  calculateCategoryAvailable,
+  calculateCategoryPlanned,
   calculateCategorySpent,
   getCategoryStatus,
 } from "@/lib/utils/spending";
+import { calculateReadyToAssign } from "@/lib/utils/budget-month";
 import type { BudgetCategoryWithCategory } from "@/lib/types/budget";
 import { useBudgetMonth, useLocalStorageState } from "@/lib/utils/hooks";
 import { useBudgetHeader } from "../../../../../components/budgets/BudgetHeaderContext";
@@ -223,17 +226,15 @@ const BudgetCategoriesPage = () => {
     }, 0);
   })();
 
-  const totalAllocated =
-    budget?.categories?.reduce(
-      (sum, cat) => sum + (cat.allocatedAmount ?? 0),
-      0,
-    ) ?? 0;
-  const allocationDifference = roundToCents(totalIncome - totalAllocated);
+  const allocationDifference = calculateReadyToAssign(
+    totalIncome,
+    budget?.categories ?? [],
+  );
 
   // Calculate category statistics
   const categoryProgress = (budget?.categories ?? []).map((cat) => {
     const spent = roundToCents(calculateCategorySpent(cat));
-    const available = (cat.allocatedAmount ?? 0) + (cat.carry ?? 0);
+    const available = calculateCategoryAvailable(cat);
     return {
       name: cat.name,
       over: roundToCents(spent - available),
@@ -328,12 +329,12 @@ const BudgetCategoriesPage = () => {
 
     // 1. All Categories by Allocated Amount (Pie Chart)
     const allCategoriesData = budget.categories
-      .filter((cat) => (cat.allocatedAmount ?? 0) > 0)
+      .filter((cat) => calculateCategoryPlanned(cat) > 0)
       .map((cat) => ({
         name:
           cat.name.length > 12 ? cat.name.substring(0, 12) + "..." : cat.name,
         fullName: cat.name,
-        value: cat.allocatedAmount ?? 0,
+        value: calculateCategoryPlanned(cat),
         color: getGroupColor(cat.group),
       }))
       .sort((a, b) => b.value - a.value);
@@ -341,7 +342,7 @@ const BudgetCategoriesPage = () => {
     // 2. Wants/Needs/Investments Allocation (Pie Chart)
     const groupAllocationMap = new Map<CategoryType, number>();
     budget.categories.forEach((cat) => {
-      const allocated = cat.allocatedAmount ?? 0;
+      const allocated = calculateCategoryPlanned(cat);
       const group = cat.group;
       const current = groupAllocationMap.get(group) ?? 0;
       groupAllocationMap.set(group, current + allocated);
@@ -372,7 +373,7 @@ const BudgetCategoriesPage = () => {
     >();
 
     budget.categories.forEach((cat) => {
-      const allocated = cat.allocatedAmount ?? 0;
+      const allocated = calculateCategoryPlanned(cat);
       const totalSpent = roundToCents(calculateCategorySpent(cat));
 
       const group = cat.group;
@@ -440,7 +441,7 @@ const BudgetCategoriesPage = () => {
       if (filters.status !== "all") {
         const status = getCategoryStatus(
           getCategorySpent(category),
-          (category.allocatedAmount ?? 0) + (category.carry ?? 0),
+          calculateCategoryAvailable(category),
         );
         const wanted = {
           inProgress: "open",
@@ -456,8 +457,8 @@ const BudgetCategoriesPage = () => {
     return [...filtered].sort((a, b) => {
       switch (filters.sort) {
         case "percentSpent": {
-          const aAllocated = (a.allocatedAmount ?? 0) + (a.carry ?? 0);
-          const bAllocated = (b.allocatedAmount ?? 0) + (b.carry ?? 0);
+          const aAllocated = calculateCategoryAvailable(a);
+          const bAllocated = calculateCategoryAvailable(b);
           const aPercent =
             aAllocated > 0 ? getCategorySpent(a) / aAllocated : 0;
           const bPercent =
@@ -466,9 +467,9 @@ const BudgetCategoriesPage = () => {
         }
         case "remaining": {
           const aRemaining =
-            (a.allocatedAmount ?? 0) + (a.carry ?? 0) - getCategorySpent(a);
+            calculateCategoryAvailable(a) - getCategorySpent(a);
           const bRemaining =
-            (b.allocatedAmount ?? 0) + (b.carry ?? 0) - getCategorySpent(b);
+            calculateCategoryAvailable(b) - getCategorySpent(b);
           return aRemaining - bRemaining;
         }
         case "allocated":

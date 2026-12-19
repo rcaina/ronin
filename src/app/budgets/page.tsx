@@ -39,6 +39,7 @@ import Tabs, { tabPanelProps } from "@/components/Tabs";
 import { formatCurrency, pressable, roundToCents } from "@/lib/utils";
 import {
   calculateBudgetSpent,
+  calculateCategoryPlanned,
   calculateSpendingPercentage,
   calculateTotalIncome,
 } from "@/lib/utils/spending";
@@ -158,7 +159,7 @@ const BudgetsPageContent = () => {
 
   const monthPlanned = roundToCents(
     (monthBudget?.categories ?? []).reduce(
-      (sum, category) => sum + (category.allocatedAmount ?? 0),
+      (sum, category) => sum + calculateCategoryPlanned(category),
       0,
     ),
   );

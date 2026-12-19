@@ -10,6 +10,7 @@ import {
   canInviteMember,
   canScanReceipt,
   canSplitTransactions,
+  isPremiumSplit,
   canUsePushNotifications,
   canViewReportHistory,
   isBudgetLocked,
@@ -237,6 +238,18 @@ describe("canViewReportHistory", () => {
     expect(
       canViewReportHistory(account({ complimentaryAccess: true })).allowed,
     ).toBe(true);
+  });
+});
+
+describe("isPremiumSplit", () => {
+  it("leaves no split and a single income tag free", () => {
+    expect(isPremiumSplit(undefined)).toBe(false);
+    expect(isPremiumSplit([])).toBe(false);
+    expect(isPremiumSplit([{}])).toBe(false);
+  });
+
+  it("needs premium for two or more categories", () => {
+    expect(isPremiumSplit([{}, {}])).toBe(true);
   });
 });
 
