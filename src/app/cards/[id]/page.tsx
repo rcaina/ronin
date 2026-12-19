@@ -395,6 +395,7 @@ const CardDetailsPage = () => {
                   const amountDisplay = getCardTransactionDisplay(
                     transaction.transactionType,
                     card.cardType,
+                    transaction.amount,
                   );
                   return (
                     <div

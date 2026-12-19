@@ -14,17 +14,19 @@ export const isMoneyIn = (transactionType: TransactionType): boolean =>
   transactionType === TransactionType.RETURN;
 
 /**
- * Sign and color for a transaction amount shown from a specific card's
- * perspective. Amounts are stored positive; direction comes from the
- * transaction type and the card it sits on:
- * - INCOME and RETURN bring money in (green, "+")
- * - CARD_PAYMENT reduces a credit card's debt (green, "+") but is money
- *   leaving the source debit/cash card (red, "-")
- * - REGULAR purchases are money out (red, "-")
+ * Sign and color for a transaction amount, by what it does to the card it
+ * sits on (`cardType` is null when it has no card):
+ * - green "+": money or credit comes back (INCOME, RETURN, and a
+ *   CARD_PAYMENT landing on a credit card)
+ * - red "-": a credit card charge, which uses up available credit
+ * - neutral "-": cash leaving a debit/cash card or no card (purchases and
+ *   the paying side of a CARD_PAYMENT)
+ * A negative stored amount flips the direction.
  */
 export const getCardTransactionDisplay = (
   transactionType: TransactionType,
-  cardType: CardType,
+  cardType: CardType | null | undefined,
+  amount = 0,
 ): TransactionAmountDisplay => {
   const isCredit =
     cardType === CardType.CREDIT || cardType === CardType.BUSINESS_CREDIT;
@@ -33,9 +35,44 @@ export const getCardTransactionDisplay = (
     isMoneyIn(transactionType) ||
     (transactionType === TransactionType.CARD_PAYMENT && isCredit);
 
-  return moneyIn
-    ? { prefix: "+", colorClass: "text-green-600" }
-    : { prefix: "-", colorClass: "text-red-600" };
+  if (moneyIn !== amount < 0) {
+    return { prefix: "+", colorClass: "text-green-600" };
+  }
+  return {
+    prefix: "-",
+    colorClass: isCredit ? "text-red-600" : "text-gray-900",
+  };
+};
+
+/** Ids to send for a bulk delete: one per card payment, since deleting either half removes both. */
+export const idsToDelete = (
+  selectedIds: Iterable<string>,
+  transactions: Array<
+    Pick<
+      TransactionWithRelations,
+      "id" | "transactionType" | "linkedTransactionId"
+    >
+  >,
+): string[] => {
+  const selected = new Set(selectedIds);
+  // Pair halves by a link on either side, since older payments may carry only one.
+  const partnerOf = new Map<string, string>();
+  for (const t of transactions) {
+    const partnerId = t.linkedTransactionId;
+    if (
+      t.transactionType === TransactionType.CARD_PAYMENT &&
+      partnerId &&
+      selected.has(t.id) &&
+      selected.has(partnerId)
+    ) {
+      partnerOf.set(t.id, partnerId);
+      partnerOf.set(partnerId, t.id);
+    }
+  }
+  return [...selected].filter((id) => {
+    const partnerId = partnerOf.get(id);
+    return !partnerId || id < partnerId;
+  });
 };
 
 /**

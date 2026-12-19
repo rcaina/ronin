@@ -41,6 +41,9 @@ Rules:
 - Tint washes use alpha variants: `bg-secondary/10`, `hover:bg-secondary/15`.
 - Semantic status only: green = under budget / positive, red = over budget / destructive,
   amber = warning. Use the 600 shades for text (`text-green-600`), 50–100 for chips.
+- Transaction amounts take their color from `getCardTransactionDisplay`: green "+" when
+  money or credit comes back, red "-" for a credit card charge (it uses up credit), ink
+  "-" for cash leaving a debit/cash card. Never color amounts inline.
 - Never introduce arbitrary hues (purple, indigo, pink) for decoration. Chart series
   colors come exclusively from `components/recharts/theme.tsx`.
 

@@ -1,8 +1,9 @@
-import { type User, TransactionType } from "@prisma/client";
+import { type User, CardType, TransactionType } from "@prisma/client";
 import type {
   CreateTransactionSchema,
   UpdateTransactionSchema,
   CreateCardPaymentSchema,
+  UpdateCardPaymentSchema,
   CreateTransactionsBatchSchema,
   TransactionSplitInput,
 } from "@/lib/api-schemas/transactions";
@@ -329,10 +330,32 @@ export const assertOwnedCard = async (
             ],
           }),
     },
-    select: { id: true },
+    select: { id: true, cardType: true },
   });
   if (!card) {
     throw new HttpError("Card not found", 404);
+  }
+  return card;
+};
+
+const isCreditCardType = (cardType: CardType | undefined) =>
+  cardType === CardType.CREDIT || cardType === CardType.BUSINESS_CREDIT;
+
+// Both cards must be on the budget, paying from debit/cash into credit.
+const assertCardPaymentCards = async (
+  tx: PrismaClientTx,
+  accountId: string,
+  fromCardId: string,
+  toCardId: string,
+  budgetId: string,
+) => {
+  const from = await assertOwnedCard(tx, accountId, fromCardId, budgetId);
+  const to = await assertOwnedCard(tx, accountId, toCardId, budgetId);
+  if (isCreditCardType(from.cardType) || !isCreditCardType(to.cardType)) {
+    throw new HttpError(
+      "A card payment goes from a debit or cash card to a credit card",
+      400,
+    );
   }
 };
 
@@ -617,16 +640,36 @@ export async function deleteTransaction(
   id: string,
   user: User & { accountId: string },
 ) {
-  return await tx.transaction.update({
+  const deleted = new Date();
+  const transaction = await tx.transaction.update({
     where: {
       id,
       accountId: user.accountId,
       deleted: null,
     },
-    data: {
-      deleted: new Date(),
-    },
+    data: { deleted },
   });
+
+  // A card payment is two linked rows; deleting either removes both.
+  if (transaction.transactionType === TransactionType.CARD_PAYMENT) {
+    await tx.transaction.updateMany({
+      where: {
+        accountId: user.accountId,
+        deleted: null,
+        transactionType: TransactionType.CARD_PAYMENT,
+        id: { not: id },
+        OR: [
+          ...(transaction.linkedTransactionId
+            ? [{ id: transaction.linkedTransactionId }]
+            : []),
+          { linkedTransactionId: id },
+        ],
+      },
+      data: { deleted },
+    });
+  }
+
+  return transaction;
 }
 
 export async function createCardPayment(
@@ -636,8 +679,13 @@ export async function createCardPayment(
 ) {
   await lockAccountCards(tx, user.accountId);
   await assertWritableBudget(tx, user.accountId, data.budgetId);
-  await assertOwnedCard(tx, user.accountId, data.fromCardId, data.budgetId);
-  await assertOwnedCard(tx, user.accountId, data.toCardId, data.budgetId);
+  await assertCardPaymentCards(
+    tx,
+    user.accountId,
+    data.fromCardId,
+    data.toCardId,
+    data.budgetId,
+  );
 
   // Create two linked transactions, both storing the positive payment amount
   // (enforced by createCardPaymentSchema). Card balance math interprets a
@@ -688,4 +736,104 @@ export async function createCardPayment(
     fromTransaction,
     toTransaction,
   };
+}
+
+const cardPaymentLegSelect = {
+  id: true,
+  name: true,
+  description: true,
+  amount: true,
+  budgetId: true,
+  cardId: true,
+  occurredAt: true,
+  linkedTransactionId: true,
+  card: { select: { cardType: true } },
+} as const;
+
+/** Both legs of the card payment that `id` (either leg) belongs to; the leg on a credit card is `to`. */
+export async function getCardPaymentPair(
+  tx: PrismaClientTx,
+  accountId: string,
+  id: string,
+) {
+  const where = {
+    accountId,
+    deleted: null,
+    transactionType: TransactionType.CARD_PAYMENT,
+  };
+  const leg = await tx.transaction.findFirst({
+    where: { ...where, id },
+    select: cardPaymentLegSelect,
+  });
+  if (!leg) {
+    throw new HttpError("Card payment not found", 404);
+  }
+
+  const partner = await tx.transaction.findFirst({
+    where: {
+      ...where,
+      id: { not: id },
+      OR: [
+        ...(leg.linkedTransactionId ? [{ id: leg.linkedTransactionId }] : []),
+        { linkedTransactionId: id },
+      ],
+    },
+    select: cardPaymentLegSelect,
+  });
+  if (!partner) {
+    throw new HttpError(
+      "This payment isn't linked to a payment on another card, so it can't be edited. Delete it and record the payment again.",
+      409,
+    );
+  }
+
+  const isCreditLeg = (l: typeof leg) => isCreditCardType(l.card?.cardType);
+  if (isCreditLeg(leg) === isCreditLeg(partner)) {
+    throw new HttpError(
+      "Card payment must move money from a debit or cash card to a credit card",
+      409,
+    );
+  }
+
+  return isCreditLeg(leg)
+    ? { from: partner, to: leg }
+    : { from: leg, to: partner };
+}
+
+export async function updateCardPayment(
+  tx: PrismaClientTx,
+  id: string,
+  data: UpdateCardPaymentSchema,
+  user: User & { accountId: string },
+) {
+  await lockAccountCards(tx, user.accountId);
+  const { from, to } = await getCardPaymentPair(tx, user.accountId, id);
+  await assertWritableBudget(tx, user.accountId, from.budgetId);
+  await assertCardPaymentCards(
+    tx,
+    user.accountId,
+    data.fromCardId,
+    data.toCardId,
+    from.budgetId,
+  );
+
+  const shared = {
+    name: data.name,
+    description: data.description,
+    amount: data.amount,
+    occurredAt: data.occurredAt ? new Date(data.occurredAt) : undefined,
+  };
+
+  const fromTransaction = await tx.transaction.update({
+    where: { id: from.id, accountId: user.accountId, deleted: null },
+    data: { ...shared, cardId: data.fromCardId },
+    include: transactionInclude,
+  });
+  const toTransaction = await tx.transaction.update({
+    where: { id: to.id, accountId: user.accountId, deleted: null },
+    data: { ...shared, cardId: data.toCardId },
+    include: transactionInclude,
+  });
+
+  return { fromTransaction, toTransaction };
 }

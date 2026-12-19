@@ -39,6 +39,7 @@ import {
 import PageHeader from "@/components/PageHeader";
 import ScheduledToggle from "@/components/ScheduledToggle";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
+import { CardPaymentModal } from "@/components/transactions/CardPaymentModal";
 import SwipeableRow from "@/components/SwipeableRow";
 import DescriptionTooltip from "@/components/DescriptionTooltip";
 import MissingDateWarning from "@/components/transactions/MissingDateWarning";
@@ -75,6 +76,8 @@ import {
   SPLIT_BADGE_CLASSES,
   getSplitBadgeLabel,
   RECURRING_BADGE_CLASSES,
+  getCardTransactionDisplay,
+  idsToDelete,
 } from "@/lib/utils/transactions";
 import { useScheduledCutoff } from "@/lib/utils/hooks";
 import { isScheduled } from "@/lib/utils/scheduled";
@@ -131,6 +134,10 @@ const TransactionsPageContent = () => {
   const { data: allTransactions = [] } = useAllTransactions();
   const { data: budgets = [] } = useBudgets();
   const { data: cards = [] } = useCards();
+  const cardTypeById = useMemo(
+    () => new Map(cards.map((card) => [card.id, card.cardType])),
+    [cards],
+  );
   const { data: groupedCategories } = useCategories();
   const deleteTransactionMutation = useDeleteTransaction();
   const createTransactionMutation = useCreateTransaction();
@@ -204,6 +211,8 @@ const TransactionsPageContent = () => {
     string | null
   >(null);
   const [editingModalTransaction, setEditingModalTransaction] =
+    useState<TransactionWithRelations | null>(null);
+  const [editingCardPayment, setEditingCardPayment] =
     useState<TransactionWithRelations | null>(null);
   const [transactionToDelete, setTransactionToDelete] =
     useState<TransactionWithRelations | null>(null);
@@ -442,11 +451,8 @@ const TransactionsPageContent = () => {
   };
 
   const handleEditTransaction = (transaction: TransactionWithRelations) => {
-    // Check if this is a card payment transaction
     if (transaction.transactionType === "CARD_PAYMENT") {
-      toast.error(
-        "Card payment transactions cannot be edited. Please delete and recreate if needed.",
-      );
+      setEditingCardPayment(transaction);
       return;
     }
     // Split transactions aren't safe to edit inline (it could corrupt the
@@ -543,7 +549,10 @@ const TransactionsPageContent = () => {
 
   const handleConfirmBulkDelete = async () => {
     try {
-      const deletePromises = Array.from(selectedTransactions).map((id) => {
+      const deletePromises = idsToDelete(
+        selectedTransactions,
+        transactions,
+      ).map((id) => {
         const transaction = transactions.find((t) => t.id === id);
         return deleteTransactionMutation.mutateAsync({
           id,
@@ -912,6 +921,13 @@ const TransactionsPageContent = () => {
                     }
 
                     const hasSplits = (transaction.splits?.length ?? 0) > 0;
+                    const amountDisplay = getCardTransactionDisplay(
+                      transaction.transactionType,
+                      transaction.cardId
+                        ? cardTypeById.get(transaction.cardId)
+                        : null,
+                      transaction.amount,
+                    );
                     const isSplitExpanded = expandedSplitIds.has(
                       transaction.id,
                     );
@@ -1076,18 +1092,9 @@ const TransactionsPageContent = () => {
 
                             <div className="text-right">
                               <div
-                                className={`text-sm font-semibold tabular-nums ${
-                                  transaction.transactionType === "RETURN" ||
-                                  transaction.transactionType === "INCOME" ||
-                                  transaction.amount < 0
-                                    ? "text-green-600" // Money coming in shows green
-                                    : "text-gray-900"
-                                }`}
+                                className={`text-sm font-semibold tabular-nums ${amountDisplay.colorClass}`}
                               >
-                                {transaction.transactionType === "RETURN" ||
-                                transaction.transactionType === "INCOME"
-                                  ? "+"
-                                  : ""}
+                                {amountDisplay.prefix}
                                 {formatCurrency(Math.abs(transaction.amount))}
                               </div>
                               <div className="text-xs capitalize text-gray-500">
@@ -1175,6 +1182,12 @@ const TransactionsPageContent = () => {
           </div>
         </div>
       </div>
+
+      <CardPaymentModal
+        isOpen={!!editingCardPayment}
+        onClose={() => setEditingCardPayment(null)}
+        editingTransaction={editingCardPayment}
+      />
 
       {/* Delete Confirmation Modal */}
       <DeleteConfirmationModal

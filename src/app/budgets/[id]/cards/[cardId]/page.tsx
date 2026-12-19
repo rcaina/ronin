@@ -243,6 +243,8 @@ const CardDetailsPage = () => {
   >(null);
   const [editingSplitTransaction, setEditingSplitTransaction] =
     useState<TransactionWithRelations | null>(null);
+  const [editingCardPayment, setEditingCardPayment] =
+    useState<TransactionWithRelations | null>(null);
   const [transactionToDelete, setTransactionToDelete] =
     useState<TransactionWithRelations | null>(null);
   const deleteTransactionMutation = useDeleteTransaction();
@@ -390,11 +392,8 @@ const CardDetailsPage = () => {
   };
 
   const handleEditTransaction = (transaction: TransactionWithRelations) => {
-    // Check if this is a card payment transaction
     if (transaction.transactionType === "CARD_PAYMENT") {
-      toast.error(
-        "Card payment transactions cannot be edited. Please delete and recreate if needed.",
-      );
+      setEditingCardPayment(transaction);
       return;
     }
     // Splits and income can't be saved by the inline editor (it requires a
@@ -964,6 +963,7 @@ const CardDetailsPage = () => {
                     const amountDisplay = getCardTransactionDisplay(
                       transaction.transactionType,
                       card.cardType,
+                      transaction.amount,
                     );
 
                     return (
@@ -1108,6 +1108,12 @@ const CardDetailsPage = () => {
         onClose={() => setShowCardPaymentModal(false)}
         currentCardId={cardId ?? ""}
         budgetId={budgetId}
+      />
+
+      <CardPaymentModal
+        isOpen={!!editingCardPayment}
+        onClose={() => setEditingCardPayment(null)}
+        editingTransaction={editingCardPayment}
       />
 
       {/* Delete Transaction Confirmation Modal */}

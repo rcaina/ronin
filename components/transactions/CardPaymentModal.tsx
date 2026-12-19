@@ -2,10 +2,15 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { X } from "lucide-react";
+import { toast } from "react-hot-toast";
 import { useCards } from "@/lib/data-hooks/cards/useCards";
 import { useActiveBudgets } from "@/lib/data-hooks/budgets/useBudgets";
 import { findContinuousBudgetId } from "@/lib/utils/budget-month";
-import { useCreateCardPayment } from "@/lib/data-hooks/transactions/useTransactions";
+import {
+  useCardPayment,
+  useCreateCardPayment,
+  useUpdateCardPayment,
+} from "@/lib/data-hooks/transactions/useTransactions";
 import type { TransactionWithRelations } from "@/lib/types/transaction";
 import { useLockBodyScroll } from "@/lib/utils/hooks";
 import { isDebitCard } from "@/lib/utils/cards";
@@ -22,6 +27,15 @@ interface CardPaymentModalProps {
   budgetId?: string;
 }
 
+const emptyForm = {
+  name: "",
+  description: "",
+  amount: "",
+  budgetId: "",
+  fromCardId: "",
+  toCardId: "",
+};
+
 export function CardPaymentModal({
   isOpen,
   onClose,
@@ -33,15 +47,12 @@ export function CardPaymentModal({
   const { data: allCards = [] } = useCards();
   const { data: budgets = [] } = useActiveBudgets();
   const createCardPaymentMutation = useCreateCardPayment();
+  const updateCardPaymentMutation = useUpdateCardPayment();
+  const { data: editingPayment, error: editingPaymentError } = useCardPayment(
+    isOpen ? editingTransaction?.id : undefined,
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formData, setFormData] = useState({
-    name: "",
-    description: "",
-    amount: "",
-    budgetId: "",
-    fromCardId: "",
-    toCardId: "",
-  });
+  const [formData, setFormData] = useState(emptyForm);
 
   // Both cards must be on the payment's budget, or the API refuses them.
   const cards = useMemo(
@@ -61,16 +72,19 @@ export function CardPaymentModal({
 
   const currentCardBudgetId = currentCard?.budgetId ?? undefined;
 
-  // Initialize form data when editing
   useEffect(() => {
     if (editingTransaction) {
+      if (!editingPayment) {
+        setFormData(emptyForm);
+        return;
+      }
       setFormData({
-        name: editingTransaction.name ?? "",
-        description: editingTransaction.description ?? "",
-        amount: Math.abs(editingTransaction.amount).toString(),
-        budgetId: editingTransaction.budgetId,
-        fromCardId: editingTransaction.cardId ?? "",
-        toCardId: "", // We'll need to find the linked transaction to get this
+        name: editingPayment.name ?? "",
+        description: editingPayment.description ?? "",
+        amount: Math.abs(editingPayment.amount).toString(),
+        budgetId: editingPayment.budgetId,
+        fromCardId: editingPayment.fromCardId ?? "",
+        toCardId: editingPayment.toCardId ?? "",
       });
     } else {
       const isCredit =
@@ -88,6 +102,7 @@ export function CardPaymentModal({
     }
   }, [
     editingTransaction,
+    editingPayment,
     currentCardId,
     currentCardType,
     currentCardBudgetId,
@@ -118,25 +133,30 @@ export function CardPaymentModal({
     setIsSubmitting(true);
 
     try {
-      await createCardPaymentMutation.mutateAsync({
-        ...formData,
-        amount: Math.abs(parseFloat(formData.amount)),
-      });
+      const amount = Math.abs(parseFloat(formData.amount));
+      if (editingTransaction) {
+        const { budgetId: paymentBudgetId, ...data } = formData;
+        await updateCardPaymentMutation.mutateAsync({
+          id: editingTransaction.id,
+          budgetId: paymentBudgetId,
+          data: { ...data, amount },
+        });
+        toast.success("Card payment updated");
+      } else {
+        await createCardPaymentMutation.mutateAsync({ ...formData, amount });
+        toast.success("Card payment created");
+      }
 
-      // Reset form and close modal
-      setFormData({
-        name: "",
-        description: "",
-        amount: "",
-        budgetId: "",
-        fromCardId: "",
-        toCardId: "",
-      });
+      setFormData(emptyForm);
       onClose();
       onSuccess?.();
     } catch (error) {
-      console.error("Error creating card payment:", error);
-      alert("Failed to create card payment. Please try again.");
+      console.error("Error saving card payment:", error);
+      toast.error(
+        editingTransaction && error instanceof Error
+          ? error.message
+          : "Failed to create card payment. Please try again.",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -172,6 +192,15 @@ export function CardPaymentModal({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {editingTransaction && editingPaymentError && (
+          <p className="mb-4 text-sm text-red-600">
+            {editingPaymentError.message}
+          </p>
+        )}
+        {editingTransaction && !editingPayment && !editingPaymentError && (
+          <p className="mb-4 text-sm text-gray-500">Loading payment…</p>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -299,6 +328,7 @@ export function CardPaymentModal({
               disabled={
                 isSubmitting ||
                 createCardPaymentMutation.isPending ||
+                (!!editingTransaction && !editingPayment) ||
                 !formData.amount ||
                 !formData.budgetId ||
                 !formData.fromCardId ||

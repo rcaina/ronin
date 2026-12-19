@@ -115,6 +115,8 @@ const BudgetDetailsPage = () => {
   >(null);
   const [editingSplitTransaction, setEditingSplitTransaction] =
     useState<TransactionWithRelations | null>(null);
+  const [editingCardPayment, setEditingCardPayment] =
+    useState<TransactionWithRelations | null>(null);
   const [transactionToDelete, setTransactionToDelete] =
     useState<TransactionWithRelations | null>(null);
   const [month] = useBudgetMonth();
@@ -352,11 +354,8 @@ const BudgetDetailsPage = () => {
   };
 
   const handleEditTransaction = (transaction: TransactionWithRelations) => {
-    // Card payment transactions cannot be edited inline
     if (transaction.transactionType === TransactionType.CARD_PAYMENT) {
-      toast.error(
-        "Card payment transactions cannot be edited. Please delete and recreate if needed.",
-      );
+      setEditingCardPayment(transaction);
       return;
     }
     // Split transactions aren't safe to edit inline (it could corrupt the
@@ -1264,6 +1263,12 @@ const BudgetDetailsPage = () => {
           budgetId={id as string}
         />
       )}
+
+      <CardPaymentModal
+        isOpen={!!editingCardPayment}
+        onClose={() => setEditingCardPayment(null)}
+        editingTransaction={editingCardPayment}
+      />
 
       <DeleteConfirmationModal
         isOpen={!!transactionToDelete}
