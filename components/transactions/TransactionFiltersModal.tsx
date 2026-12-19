@@ -210,7 +210,7 @@ const TransactionFiltersModal = ({
               ];
               setDraft((d) => ({ ...d, sortBy, sortOrder }));
             }}
-            className="w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+            className="min-h-11 w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
           >
             <option value="date-desc">Date (newest)</option>
             <option value="date-asc">Date (oldest)</option>
@@ -238,7 +238,7 @@ const TransactionFiltersModal = ({
                   pageSize: parseInt(e.target.value),
                 }))
               }
-              className="w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+              className="min-h-11 w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
             >
               <option value="10">10 per page</option>
               <option value="20">20 per page</option>
@@ -265,7 +265,7 @@ const TransactionFiltersModal = ({
                   selectedCategoryType: e.target.value as CategoryType | "all",
                 }))
               }
-              className="w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+              className="min-h-11 w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
             >
               <option value="all">All types</option>
               <option value="WANTS">Wants</option>
@@ -288,7 +288,7 @@ const TransactionFiltersModal = ({
             onChange={(e) =>
               setDraft((d) => ({ ...d, selectedCategory: e.target.value }))
             }
-            className="w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+            className="min-h-11 w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
           >
             <option value="all">All categories</option>
             {categories.map((category) => (
@@ -313,7 +313,7 @@ const TransactionFiltersModal = ({
               onChange={(e) =>
                 setDraft((d) => ({ ...d, selectedBudget: e.target.value }))
               }
-              className="w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+              className="min-h-11 w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
             >
               <option value="all">All budgets</option>
               <option value="no-budget">No budget</option>
@@ -339,7 +339,7 @@ const TransactionFiltersModal = ({
             onChange={(e) =>
               setDraft((d) => ({ ...d, selectedCard: e.target.value }))
             }
-            className="w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+            className="min-h-11 w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
           >
             <option value="all">All cards</option>
             <option value="no-card">No card</option>

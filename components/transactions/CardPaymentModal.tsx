@@ -179,7 +179,7 @@ export function CardPaymentModal({
     updateCardPaymentMutation.isPending;
   const labelClass = "mb-1 block text-xs font-medium text-gray-500";
   const fieldClass =
-    "w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary";
+    "min-h-11 w-full rounded-xl border border-gray-300 bg-surface-card px-3 py-2 text-sm text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary";
   const cardLabel = (card: (typeof cards)[number]) =>
     `${card.name} · ${CARD_TYPE_LABELS[card.cardType]} · ${card.user.name}`;
 
@@ -196,7 +196,7 @@ export function CardPaymentModal({
             variant="outline"
             onClick={onClose}
             disabled={isPending}
-            className="min-h-11 flex-1"
+            className="flex-1"
           >
             Cancel
           </Button>
@@ -212,7 +212,7 @@ export function CardPaymentModal({
               !formData.fromCardId ||
               !formData.toCardId
             }
-            className="min-h-11 flex-1"
+            className="flex-1"
           >
             {editingTransaction ? "Save payment" : "Pay card"}
           </Button>
