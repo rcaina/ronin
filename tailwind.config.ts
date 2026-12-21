@@ -151,7 +151,8 @@ const config: Config = {
         "fade-in-up": "fade-in-up 0.35s ease-out both",
         "scale-in": "scale-in 0.2s ease-out both",
         "slide-up": "slide-up 0.25s ease-out both",
-        "slide-in-left": "slide-in-left 0.25s cubic-bezier(0.22, 0.61, 0.36, 1) both",
+        "slide-in-left":
+          "slide-in-left 0.25s cubic-bezier(0.22, 0.61, 0.36, 1) both",
       },
       backgroundImage: {
         "gradient-radial": "radial-gradient(var(--tw-gradient-stops))",
