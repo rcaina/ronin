@@ -1,10 +1,14 @@
 import { TransactionType, type Transaction } from "@prisma/client";
+import { roundToCents } from "@/lib/utils";
 import {
   normalizeSplits,
   splitsRefusal,
   type TransactionSplitInput,
   type UpdateTransactionSchema,
 } from "@/lib/api-schemas/transactions";
+
+export const INCOME_NEEDS_DEBIT_CARD =
+  "Only income on a debit card can fund a category";
 
 export type StoredTransaction = Pick<
   Transaction,
@@ -43,10 +47,25 @@ export function planTransactionUpdate(
     };
   }
 
-  const hasSplits = !!data.splits && data.splits.length > 0;
+  const finalType = data.transactionType ?? current.transactionType;
+  const finalAmount = data.amount ?? current.amount;
+  // A purchase turning into income brings its category along; legacy income keeps its own.
+  const funding = incomeCategoryAsSplits(
+    finalType,
+    data.categoryId !== undefined ||
+      current.transactionType === TransactionType.INCOME
+      ? data.categoryId
+      : current.categoryId,
+    finalAmount,
+    data.splits,
+  );
+  if ("refusal" in funding) return funding;
+  const payloadSplits = funding.splits;
+
+  const hasSplits = !!payloadSplits && payloadSplits.length > 0;
   // `splits: []` clears an income's category tags.
   const clearsSplits =
-    !hasSplits && (data.splits !== undefined || nonEmpty(data.categoryId));
+    !hasSplits && (payloadSplits !== undefined || nonEmpty(data.categoryId));
 
   const finalBudgetId = data.budgetId ?? current.budgetId;
   const movesBudget = finalBudgetId !== current.budgetId;
@@ -57,9 +76,7 @@ export function planTransactionUpdate(
     };
   }
 
-  const finalType = data.transactionType ?? current.transactionType;
-  const finalAmount = data.amount ?? current.amount;
-  const splits = data.splits && normalizeSplits(finalType, data.splits);
+  const splits = payloadSplits && normalizeSplits(finalType, payloadSplits);
   if (splits !== undefined) {
     const refused = splitsRefusal(finalType, splits, finalAmount);
     if (refused) return { refusal: refused.message };
@@ -102,10 +119,34 @@ export function planTransactionUpdate(
     fundsAfterUpdate:
       finalType === TransactionType.INCOME &&
       (hasSplits ||
-        (data.splits === undefined &&
+        (payloadSplits === undefined &&
           !clearsSplits &&
           current.splits.length > 0)),
   };
+}
+
+/**
+ * Income given a plain category funds it with the whole amount, stored as one
+ * split; anything else keeps the splits it came with.
+ */
+export function incomeCategoryAsSplits(
+  type: TransactionType,
+  categoryId: string | null | undefined,
+  amount: number,
+  splits: TransactionSplitInput[] | undefined,
+): { refusal: string } | { splits: TransactionSplitInput[] | undefined } {
+  if (
+    type !== TransactionType.INCOME ||
+    !nonEmpty(categoryId) ||
+    splits !== undefined
+  ) {
+    return { splits };
+  }
+  const funded = roundToCents(amount);
+  if (funded <= 0) {
+    return { refusal: "Income needs an amount above zero to fund a category" };
+  }
+  return { splits: [{ categoryId, amount: funded }] };
 }
 
 const nonEmpty = (value: string | null | undefined): value is string =>

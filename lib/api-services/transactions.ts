@@ -19,7 +19,11 @@ import { lockAccountCards } from "./cards";
 import { toIsoDateString } from "../utils/csv";
 import { receivesCardPayment } from "../utils/transactions";
 import { isDebitCard } from "../utils/cards";
-import { planTransactionUpdate } from "../utils/transaction-update";
+import {
+  INCOME_NEEDS_DEBIT_CARD,
+  incomeCategoryAsSplits,
+  planTransactionUpdate,
+} from "../utils/transaction-update";
 import {
   duplicateKey,
   normalizeName,
@@ -224,7 +228,7 @@ export const getImportContext = async (
     }),
     tx.card.findMany({
       where: { budgetId, deleted: null },
-      select: { id: true, name: true },
+      select: { id: true, name: true, cardType: true },
     }),
     tx.transaction.findMany({
       where: { accountId, deleted: null },
@@ -244,7 +248,7 @@ export const getImportContext = async (
     if (!categoriesByName.has(key)) categoriesByName.set(key, c);
   }
 
-  const cardsByName = new Map<string, NamedRef>();
+  const cardsByName: ImportRowContext["cardsByName"] = new Map();
   for (const c of cards) {
     const key = normalizeName(c.name);
     if (!cardsByName.has(key)) cardsByName.set(key, c);
@@ -347,7 +351,7 @@ export const assertOwnedCard = async (
 // Ready to Assign only counts income on a debit card, so only that income may fund categories.
 const assertIncomeCanFund = (card: { cardType: CardType } | null) => {
   if (!card || !isDebitCard(card)) {
-    throw new HttpError("Only income on a debit card can fund a category", 400);
+    throw new HttpError(INCOME_NEEDS_DEBIT_CARD, 400);
   }
 };
 
@@ -406,15 +410,18 @@ const insertTransaction = async (
 ) => {
   // Held to commit so a card merge can't fold the card away between the check and the insert.
   await lockAccountCards(tx, user.accountId);
-  const hasSplits = !!data.splits && data.splits.length > 0;
+  const funding = incomeCategoryAsSplits(
+    data.transactionType,
+    data.categoryId,
+    data.amount,
+    data.splits,
+  );
+  if ("refusal" in funding) throw new HttpError(funding.refusal, 400);
+  const splits = funding.splits;
+  const hasSplits = !!splits && splits.length > 0;
 
   if (hasSplits) {
-    // data.splits is guaranteed defined by hasSplits, but narrow for TS.
-    await validateSplitCategoriesBelongToBudget(
-      tx,
-      data.budgetId,
-      data.splits!,
-    );
+    await validateSplitCategoriesBelongToBudget(tx, data.budgetId, splits);
   } else if (nonEmpty(data.categoryId)) {
     await assertOwnedCategory(
       tx,
@@ -450,7 +457,7 @@ const insertTransaction = async (
       ...(hasSplits && {
         splits: {
           createMany: {
-            data: data.splits!.map((split) => ({
+            data: splits.map((split) => ({
               categoryId: split.categoryId,
               amount: split.amount,
               note: split.note,

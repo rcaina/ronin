@@ -1,6 +1,7 @@
 import { TransactionType } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import {
+  incomeCategoryAsSplits,
   planTransactionUpdate,
   type StoredTransaction,
 } from "@/lib/utils/transaction-update";
@@ -137,13 +138,76 @@ describe("planTransactionUpdate", () => {
     ).toMatch(/between income and spending/);
   });
 
-  it("clears income tags with an empty splits list or a category", () => {
-    for (const data of [{ splits: [] }, { categoryId: "cat-2" }]) {
-      expect(planTransactionUpdate(income, data)).toMatchObject({
-        clearsSplits: true,
-        newSplits: null,
-        fundsAfterUpdate: false,
-      });
-    }
+  it("clears income tags with an empty splits list", () => {
+    expect(planTransactionUpdate(income, { splits: [] })).toMatchObject({
+      clearsSplits: true,
+      newSplits: null,
+      fundsAfterUpdate: false,
+    });
+  });
+
+  it("turns a category on income into one full-amount split replacing its tags", () => {
+    expect(
+      planTransactionUpdate(income, { categoryId: "cat-2", amount: 80 }),
+    ).toMatchObject({
+      newSplits: [{ categoryId: "cat-2", amount: 80 }],
+      clearsSplits: false,
+      categoryToCheck: null,
+      fundsAfterUpdate: true,
+    });
+  });
+
+  it("turns a purchase's category into a split when it becomes income", () => {
+    expect(
+      planTransactionUpdate(purchase, {
+        transactionType: TransactionType.INCOME,
+      }),
+    ).toMatchObject({
+      newSplits: [{ categoryId: "cat-1", amount: 50 }],
+      fundsAfterUpdate: true,
+    });
+  });
+
+  it("leaves a legacy income category alone when the edit doesn't touch it", () => {
+    expect(
+      planTransactionUpdate(
+        { ...income, categoryId: "cat-1", splits: [] },
+        { amount: 120 },
+      ),
+    ).toMatchObject({ newSplits: null, fundsAfterUpdate: false });
+  });
+});
+
+describe("incomeCategoryAsSplits", () => {
+  it("funds the category with the whole income, rounded to cents", () => {
+    expect(
+      incomeCategoryAsSplits(
+        TransactionType.INCOME,
+        "cat-1",
+        99.999,
+        undefined,
+      ),
+    ).toEqual({ splits: [{ categoryId: "cat-1", amount: 100 }] });
+  });
+
+  it("keeps the given splits for spending, a blank category or explicit splits", () => {
+    const splits = [{ categoryId: "cat-2", amount: 10 }];
+    expect(
+      incomeCategoryAsSplits(TransactionType.REGULAR, "cat-1", 50, undefined),
+    ).toEqual({ splits: undefined });
+    expect(
+      incomeCategoryAsSplits(TransactionType.INCOME, " ", 50, undefined),
+    ).toEqual({ splits: undefined });
+    expect(
+      incomeCategoryAsSplits(TransactionType.INCOME, "cat-1", 50, splits),
+    ).toEqual({ splits });
+  });
+
+  it("refuses income under a cent", () => {
+    expect(
+      incomeCategoryAsSplits(TransactionType.INCOME, "cat-1", 0.004, undefined),
+    ).toEqual({
+      refusal: "Income needs an amount above zero to fund a category",
+    });
   });
 });
