@@ -1,6 +1,11 @@
-import { TransactionType } from "@prisma/client";
+import { TransactionType, type CardType } from "@prisma/client";
 import { roundToCents } from "@/lib/utils";
+import { isDebitCard } from "@/lib/utils/cards";
 import { toIsoDateString } from "@/lib/utils/csv";
+import {
+  INCOME_NEEDS_DEBIT_CARD,
+  incomeCategoryAsSplits,
+} from "@/lib/utils/transaction-update";
 
 /**
  * Pure, dependency-light helpers for the CSV transaction import flow
@@ -63,7 +68,7 @@ export interface ImportRowContext {
   /** Category name (lowercased, trimmed) → category. */
   categoriesByName: Map<string, NamedRef>;
   /** Card name (lowercased, trimmed) → card. */
-  cardsByName: Map<string, NamedRef>;
+  cardsByName: Map<string, NamedRef & { cardType: CardType }>;
   /** Duplicate keys (see `duplicateKey`) already present in the account. */
   existingKeys: Set<string>;
 }
@@ -228,6 +233,25 @@ export function evaluateImportRow(
   const matchedCard = cardName
     ? (ctx.cardsByName.get(normalizeName(cardName)) ?? null)
     : null;
+
+  // The import commits atomically, so income that can't fund its category is skipped here.
+  if (
+    transactionType === TransactionType.INCOME &&
+    matchedCategory &&
+    amount !== null
+  ) {
+    const funding = incomeCategoryAsSplits(
+      transactionType,
+      matchedCategory.id,
+      amount,
+      undefined,
+    );
+    if (!matchedCard || !isDebitCard(matchedCard)) {
+      errors.push(INCOME_NEEDS_DEBIT_CARD);
+    } else if ("refusal" in funding) {
+      errors.push(funding.refusal);
+    }
+  }
 
   const duplicate =
     amount !== null && occurredAt !== null

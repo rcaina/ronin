@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TransactionType } from "@prisma/client";
+import { CardType, TransactionType } from "@prisma/client";
 import {
   duplicateKey,
   evaluateImportRow,
@@ -116,7 +116,10 @@ const ctx = (overrides: Partial<ImportRowContext> = {}): ImportRowContext => ({
     ["groceries", { id: "cat-1", name: "Groceries" }],
     ["rent", { id: "cat-2", name: "Rent" }],
   ]),
-  cardsByName: new Map([["amex", { id: "card-1", name: "Amex" }]]),
+  cardsByName: new Map([
+    ["amex", { id: "card-1", name: "Amex", cardType: CardType.CREDIT }],
+    ["checking", { id: "card-2", name: "Checking", cardType: CardType.DEBIT }],
+  ]),
   existingKeys: new Set<string>(),
   ...overrides,
 });
@@ -181,5 +184,33 @@ describe("evaluateImportRow", () => {
     expect(result.duplicate).toBe(true);
     // A duplicate is still valid (importable) — the user chooses to include it.
     expect(result.valid).toBe(true);
+  });
+
+  it("flags income with a category unless it is on a debit card", () => {
+    const income = { type: "income", category: "rent" };
+    for (const card of ["amex", ""]) {
+      const result = evaluateImportRow(row({ ...income, card }), 0, ctx());
+      expect(result.valid).toBe(false);
+      expect(result.errors).toEqual([
+        "Only income on a debit card can fund a category",
+      ]);
+    }
+    expect(
+      evaluateImportRow(row({ ...income, card: "checking" }), 0, ctx()).valid,
+    ).toBe(true);
+    expect(evaluateImportRow(row({ type: "income" }), 0, ctx()).valid).toBe(
+      true,
+    );
+  });
+
+  it("flags income with a category and no positive amount", () => {
+    const result = evaluateImportRow(
+      row({ type: "income", category: "rent", card: "checking", amount: "-5" }),
+      0,
+      ctx(),
+    );
+    expect(result.errors).toEqual([
+      "Income needs an amount above zero to fund a category",
+    ]);
   });
 });
