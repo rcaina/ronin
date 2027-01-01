@@ -23,7 +23,7 @@ import { UpgradeRequiredError } from "@/lib/data-hooks/services/http";
 import UpgradeModal from "../UpgradeModal";
 import { formatCurrency, roundToCents } from "@/lib/utils";
 import { isDebitCard } from "@/lib/utils/cards";
-import { getTemplateBudgetId } from "@/lib/utils/recurring";
+import { getTemplateBudgetId, startDateRefusal } from "@/lib/utils/recurring";
 import { INCOME_NEEDS_DEBIT_CARD } from "@/lib/utils/transaction-update";
 import {
   getIncomeFundsLabel,
@@ -210,6 +210,15 @@ export default function RecurringTransactionForm({
   }, [currentCategoryStillListed, singleCategory, setValue]);
 
   const onSubmit = (data: RecurringFormData) => {
+    const keepsDate =
+      template && data.nextRunAt === toDateInputValue(template.nextRunAt);
+    const startRefusal = keepsDate
+      ? null
+      : startDateRefusal(new Date(data.nextRunAt), new Date());
+    if (startRefusal) {
+      setError("nextRunAt", { message: startRefusal });
+      return;
+    }
     if (keepsSplits && parseFloat(data.amount) < splitTotal) {
       setError("amount", {
         message: `${formatCurrency(splitTotal)} of this funds categories, so it can't be less`,

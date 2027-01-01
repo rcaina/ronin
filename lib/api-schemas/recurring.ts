@@ -11,6 +11,10 @@ const oneCategorySourceIssue = {
   message: "categoryId must not be set when splits are provided",
 };
 
+const dateString = z
+  .string()
+  .refine((value) => !isNaN(Date.parse(value)), "Invalid date");
+
 // A recurring template mirrors the fields on `createTransactionSchema`
 // (see lib/api-schemas/transactions.ts) minus `budgetId` — recurring
 // occurrences resolve their budget at post time from the occurrence date
@@ -29,8 +33,8 @@ export const createRecurringTransactionSchema = z
     frequency: z.nativeEnum(PeriodType),
     // The first occurrence date. If it's due (<= now) once created, the lazy
     // catch-up / cron posts it on the next run.
-    nextRunAt: z.string().min(1, "Start date is required"),
-    endAt: z.string().optional(),
+    nextRunAt: dateString,
+    endAt: dateString.optional(),
     // Checked with `splitsRefusal` in the service.
     splits: z.array(transactionSplitInputSchema).optional(),
   })
@@ -45,8 +49,8 @@ export const updateRecurringTransactionSchema = z
     cardId: z.string().optional(),
     transactionType: z.nativeEnum(TransactionType).optional(),
     frequency: z.nativeEnum(PeriodType).optional(),
-    nextRunAt: z.string().optional(),
-    endAt: z.string().nullable().optional(),
+    nextRunAt: dateString.optional(),
+    endAt: dateString.nullable().optional(),
     paused: z.boolean().optional(),
     splits: z.array(transactionSplitInputSchema).optional(),
   })

@@ -1,4 +1,9 @@
-import { TransactionType, type Prisma, type User } from "@prisma/client";
+import {
+  TransactionType,
+  type Prisma,
+  type PrismaClient,
+  type User,
+} from "@prisma/client";
 import {
   normalizeSplits,
   splitsRefusal,
@@ -19,10 +24,14 @@ import {
   getAnchorDay,
   getTemplateBudgetId,
   previewUpcomingOccurrences,
+  startDateRefusal,
   type BudgetWindow,
 } from "../utils/recurring";
-import { evaluateRecurringPosted } from "../utils/notifications";
-import { notifyRecurringPosted } from "./notifications";
+import {
+  evaluateRecurringPosted,
+  type NotificationTarget,
+} from "../utils/notifications";
+import { notifyRecurringPosted, pushNotifications } from "./notifications";
 import {
   assertIncomeCanFund,
   assertOwnedCard,
@@ -126,6 +135,11 @@ const assertSplitCategories = async (
 
 const toUTCDay = (date: Date): string => date.toISOString().slice(0, 10);
 
+const assertStartDate = (nextRunAt: Date) => {
+  const refused = startDateRefusal(nextRunAt, new Date());
+  if (refused) throw new HttpError(refused, 400);
+};
+
 const toSplitRows = (splits: TransactionSplitInput[]) => ({
   createMany: {
     data: splits.map(({ categoryId, amount, note }) => ({
@@ -166,6 +180,7 @@ export const createRecurringTransaction = async (
   }
 
   const nextRunAt = new Date(data.nextRunAt);
+  assertStartDate(nextRunAt);
   return tx.recurringTransaction.create({
     data: {
       name: data.name,
@@ -239,6 +254,8 @@ export const updateRecurringTransaction = async (
   const nextRunAt = data.nextRunAt ? new Date(data.nextRunAt) : undefined;
   const movesDate =
     !!nextRunAt && toUTCDay(nextRunAt) !== toUTCDay(current.nextRunAt);
+  // An older schedule keeps its date; only a new one is checked.
+  if (movesDate) assertStartDate(nextRunAt);
 
   return tx.recurringTransaction.update({
     where: { id },
@@ -308,24 +325,27 @@ export const deleteRecurringTransaction = async (
 export const postDueOccurrencesForTemplate = async (
   tx: PrismaClientTx,
   template: PostableTemplate,
+  activeBudgets: BudgetWindow[],
   now: Date,
-): Promise<{ posted: number; heldAt: Date | null }> => {
+  limit: number,
+): Promise<{
+  posted: number;
+  heldAt: Date | null;
+  notifications: NotificationTarget[];
+}> => {
+  const notifications: NotificationTarget[] = [];
   if (template.paused || template.deleted) {
-    return { posted: 0, heldAt: null };
+    return { posted: 0, heldAt: null, notifications };
   }
 
   const { occurrences, nextRunAt: finalPointer } = computeDueOccurrences(
     template,
     now,
+    limit,
   );
   if (occurrences.length === 0) {
-    return { posted: 0, heldAt: null };
+    return { posted: 0, heldAt: null, notifications };
   }
-
-  const activeBudgets: BudgetWindow[] = await tx.budget.findMany({
-    where: { accountId: template.accountId, deleted: null, status: "ACTIVE" },
-    select: { id: true, status: true, startAt: true, endAt: true },
-  });
 
   const templateBudgetId = getTemplateBudgetId(template);
   const anchorDay = getAnchorDay(template);
@@ -343,11 +363,8 @@ export const postDueOccurrencesForTemplate = async (
     if (!budget) {
       // Hold: no budget covers this occurrence yet. Park the pointer here —
       // don't touch later (also-due) occurrences until this one clears.
-      await tx.recurringTransaction.update({
-        where: { id: template.id },
-        data: { nextRunAt: occurrenceDate },
-      });
-      return { posted, heldAt: occurrenceDate };
+      // The post before this one already moved the pointer here.
+      return { posted, heldAt: occurrenceDate, notifications };
     }
 
     // Idempotency backstop: skip if this exact occurrence was already
@@ -391,16 +408,18 @@ export const postDueOccurrencesForTemplate = async (
       // Trigger (c) — see lib/utils/notifications.ts. Fired only on an
       // actual new post (not the idempotency-backstop skip above), scoped to
       // the template's owner rather than every account member.
-      await notifyRecurringPosted(
-        tx,
-        template.accountId,
-        template.userId,
-        evaluateRecurringPosted({
-          recurringTransactionId: template.id,
-          name: template.name,
-          amount: template.amount,
-          occurredAt: occurrenceDate,
-        }),
+      notifications.push(
+        ...(await notifyRecurringPosted(
+          tx,
+          template.accountId,
+          template.userId,
+          evaluateRecurringPosted({
+            recurringTransactionId: template.id,
+            name: template.name,
+            amount: template.amount,
+            occurredAt: occurrenceDate,
+          }),
+        )),
       );
     }
     posted++;
@@ -417,7 +436,7 @@ export const postDueOccurrencesForTemplate = async (
     });
   }
 
-  return { posted, heldAt: null };
+  return { posted, heldAt: null, notifications };
 };
 
 export interface RecurringPostingSummary {
@@ -426,20 +445,25 @@ export interface RecurringPostingSummary {
   heldAt: Date | null;
 }
 
-/**
- * Posts every due, unpaused template for a single account. Premium-gated —
- * recurring transactions are a Premium feature end to end, so a downgraded
- * account's existing templates stop auto-posting (they stay visible,
- * view-only, per `canCreateRecurring`) until the account is premium again.
- * Used by both the lazy on-login catch-up and the cron job (looping accounts).
- */
-export const postDueRecurringTransactionsForAccount = async (
+// A batch must fit one transaction, and a run must leave time for other accounts.
+const POSTS_PER_BATCH = 25;
+const TEMPLATES_PER_BATCH = 100;
+const BATCHES_PER_RUN = 20;
+const RUN_BUDGET_MS = 10_000;
+
+/** One transaction's worth of posting. `full` means more may still be due. */
+const postBatch = async (
   tx: PrismaClientTx,
   accountId: string,
-  now: Date = new Date(),
-): Promise<RecurringPostingSummary[]> => {
+  now: Date,
+  heldIds: string[],
+) => {
+  const summaries: RecurringPostingSummary[] = [];
+  const notifications: NotificationTarget[] = [];
+  let left = POSTS_PER_BATCH;
+
   const account = await getAccountEntitlements(tx, accountId);
-  if (!isPremium(account)) return [];
+  if (!isPremium(account)) return { summaries, notifications, full: false };
   await lockAccountCards(tx, accountId);
 
   const templates = await tx.recurringTransaction.findMany({
@@ -448,14 +472,75 @@ export const postDueRecurringTransactionsForAccount = async (
       deleted: null,
       paused: false,
       nextRunAt: { lte: now },
+      id: { notIn: heldIds },
     },
     include: postingInclude,
+    take: TEMPLATES_PER_BATCH,
+    // Most recent first, so a template with a long backlog can't starve the rest.
+    orderBy: { nextRunAt: "desc" },
   });
 
-  const summaries: RecurringPostingSummary[] = [];
+  const activeBudgets: BudgetWindow[] = await tx.budget.findMany({
+    where: { accountId, deleted: null, status: "ACTIVE" },
+    select: { id: true, status: true, startAt: true, endAt: true },
+  });
+
   for (const template of templates) {
-    const result = await postDueOccurrencesForTemplate(tx, template, now);
+    if (left === 0) break;
+    const { notifications: created, ...result } =
+      await postDueOccurrencesForTemplate(
+        tx,
+        template,
+        activeBudgets,
+        now,
+        left,
+      );
+    left -= result.posted;
+    notifications.push(...created);
     summaries.push({ templateId: template.id, ...result });
   }
-  return summaries;
+  return {
+    summaries,
+    notifications,
+    full: left === 0 || templates.length === TEMPLATES_PER_BATCH,
+  };
+};
+
+/**
+ * Posts due, unpaused templates for a single account, a batch per transaction
+ * so a long backlog makes progress instead of timing out. Anything past the
+ * run's cap stays due for the next run. A failed batch ends the run and comes
+ * back as `error` beside what the earlier batches posted.
+ *
+ * Premium-gated: recurring transactions are a Premium feature end to end, so a
+ * downgraded account's existing templates stop auto-posting (they stay visible,
+ * view-only, per `canCreateRecurring`) until the account is premium again. Used
+ * by both the lazy on-login catch-up and the cron job (looping accounts).
+ */
+export const postDueRecurringTransactionsForAccount = async (
+  db: PrismaClient,
+  accountId: string,
+  now: Date = new Date(),
+): Promise<{ summaries: RecurringPostingSummary[]; error?: Error }> => {
+  const summaries: RecurringPostingSummary[] = [];
+  const startedAt = Date.now();
+  for (let batch = 0; batch < BATCHES_PER_RUN; batch++) {
+    if (Date.now() - startedAt > RUN_BUDGET_MS) break;
+    const heldIds = summaries.filter((s) => s.heldAt).map((s) => s.templateId);
+    try {
+      const result = await db.$transaction(
+        (tx) => postBatch(tx, accountId, now, heldIds),
+        { timeout: 15_000 },
+      );
+      summaries.push(...result.summaries);
+      await pushNotifications(db, accountId, result.notifications);
+      if (!result.full) break;
+    } catch (error) {
+      return {
+        summaries,
+        error: error instanceof Error ? error : new Error(String(error)),
+      };
+    }
+  }
+  return { summaries };
 };

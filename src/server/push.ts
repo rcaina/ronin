@@ -54,6 +54,24 @@ export interface PushPayload {
 
 export type SendPushResult = "sent" | "skipped" | "stale";
 
+const PUSH_DEADLINE_MS = 5_000;
+
+// web-push's own timeout only fires on a silent socket, so a server that trickles bytes could hold a send open.
+const withDeadline = async <T>(send: Promise<T>): Promise<T> => {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("Push send timed out")),
+      PUSH_DEADLINE_MS,
+    );
+  });
+  try {
+    return await Promise.race([send, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 /**
  * Sends a push notification to a single subscription.
  * - `"sent"` — delivered to the push service.
@@ -68,9 +86,12 @@ export async function sendPushNotification(
   if (!ensureConfigured()) return "skipped";
 
   try {
-    await webPush.sendNotification(
-      { endpoint: target.endpoint, keys: target.keys },
-      JSON.stringify(payload),
+    await withDeadline(
+      webPush.sendNotification(
+        { endpoint: target.endpoint, keys: target.keys },
+        JSON.stringify(payload),
+        { timeout: PUSH_DEADLINE_MS },
+      ),
     );
     return "sent";
   } catch (error) {

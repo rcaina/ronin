@@ -83,7 +83,7 @@ export interface DueOccurrencesResult {
   occurrences: Date[];
   /**
    * Where `nextRunAt` should be advanced to after posting every occurrence
-   * above. `null` means the schedule is exhausted — either a `ONE_TIME`
+   * above; still due when `limit` cut the catch-up short. `null` means the schedule is exhausted — either a `ONE_TIME`
    * template just fired, or `endAt` has been passed — and the template
    * should be paused rather than rescheduled.
    */
@@ -106,16 +106,23 @@ export interface DueOccurrencesResult {
  * somehow race before either persists its pointer update).
  *
  * `ONE_TIME` fires once (if due) and then reports `nextRunAt: null`.
+ *
+ * `limit` caps how many occurrences one call returns; the rest stay due.
  */
 export const computeDueOccurrences = (
   schedule: RecurringSchedule,
   now: Date,
+  limit = Infinity,
 ): DueOccurrencesResult => {
   const occurrences: Date[] = [];
   const anchorDay = getAnchorDay(schedule);
   let cursor: Date | null = schedule.nextRunAt;
 
-  while (cursor !== null && cursor.getTime() <= now.getTime()) {
+  while (
+    cursor !== null &&
+    occurrences.length < limit &&
+    cursor.getTime() <= now.getTime()
+  ) {
     if (schedule.endAt && cursor.getTime() > schedule.endAt.getTime()) {
       cursor = null;
       break;
@@ -141,6 +148,16 @@ export const computeDueOccurrences = (
   }
 
   return { occurrences, nextRunAt: cursor };
+};
+
+/** Why a schedule can't start on this date, or null when it can. */
+export const startDateRefusal = (date: Date, now: Date): string | null => {
+  const earliest = new Date(now.getTime());
+  earliest.setUTCFullYear(earliest.getUTCFullYear() - 1);
+  earliest.setUTCHours(0, 0, 0, 0);
+  return date.getTime() < earliest.getTime()
+    ? "A recurring transaction can start at most one year ago"
+    : null;
 };
 
 /**
