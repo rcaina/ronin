@@ -124,6 +124,8 @@ const assertSplitCategories = async (
   await validateSplitCategoriesBelongToBudget(tx, budgetId!, splits);
 };
 
+const toUTCDay = (date: Date): string => date.toISOString().slice(0, 10);
+
 const toSplitRows = (splits: TransactionSplitInput[]) => ({
   createMany: {
     data: splits.map(({ categoryId, amount, note }) => ({
@@ -236,7 +238,7 @@ export const updateRecurringTransaction = async (
 
   const nextRunAt = data.nextRunAt ? new Date(data.nextRunAt) : undefined;
   const movesDate =
-    !!nextRunAt && nextRunAt.getTime() !== current.nextRunAt.getTime();
+    !!nextRunAt && toUTCDay(nextRunAt) !== toUTCDay(current.nextRunAt);
 
   return tx.recurringTransaction.update({
     where: { id },

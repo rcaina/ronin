@@ -1042,7 +1042,7 @@ const BudgetCategoriesPage = () => {
                 budgetId={budgetId}
                 month={isContinuous ? month : undefined}
                 amount={uncategorizedSpent}
-                className="card-surface mt-4 px-4 py-3 text-sm lg:flex-shrink-0"
+                className="card-interactive mt-4 px-4 py-3 text-sm lg:flex-shrink-0"
               />
             )}
             {isContinuous && (

@@ -26,7 +26,7 @@ export default function UncategorizedLine({
     <Link
       href={`/budgets/${budgetId}/transactions?${params.toString()}`}
       className={cn(
-        "flex min-h-11 items-center justify-between gap-3 text-xs font-medium text-gray-900 transition-colors duration-200 hover:text-secondary-800",
+        "flex min-h-11 items-center justify-between gap-3 text-xs font-medium text-gray-900 transition-colors duration-150 ease-brand hover:text-secondary-800",
         className,
       )}
     >

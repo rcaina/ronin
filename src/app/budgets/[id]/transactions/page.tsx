@@ -375,7 +375,7 @@ const BudgetTransactionsPageContent = () => {
   const categories = useMemo(() => {
     const uniqueCategories = new Map<
       string,
-      { id: string; name: string; group: string; actualCategoryId: string }
+      { id: string; name: string; group: string }
     >();
     transactions.forEach((t) => {
       const transactionCategories = [
@@ -388,7 +388,6 @@ const BudgetTransactionsPageContent = () => {
             id: category.id,
             name: category.name,
             group: category.group,
-            actualCategoryId: category.id,
           });
         }
       });
@@ -1024,7 +1023,7 @@ const BudgetTransactionsPageContent = () => {
                                         !transaction.category
                                       ? "Income"
                                       : (transaction.category?.name ??
-                                        "No category")}
+                                        UNCATEGORIZED_LABEL)}
                               </span>
                               {transaction.description && (
                                 <DescriptionTooltip

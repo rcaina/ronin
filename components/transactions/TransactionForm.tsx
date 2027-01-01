@@ -697,7 +697,7 @@ export default function TransactionForm({
               id="transactionName"
               {...register("name")}
               placeholder="e.g., Grocery shopping, Gas station"
-              className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+              className="min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
               disabled={isPending}
             />
           </div>
@@ -720,7 +720,7 @@ export default function TransactionForm({
                 {...register("amount")}
                 placeholder="0.00"
                 step="0.01"
-                className={`w-full rounded-xl border py-2 pl-8 pr-3 text-base focus:outline-none focus:ring-1 sm:text-sm ${
+                className={`min-h-11 w-full rounded-xl border py-2 pl-8 pr-3 text-base focus:outline-none focus:ring-1 sm:text-sm ${
                   errors.amount
                     ? "border-red-300 focus:border-red-500 focus:ring-red-500"
                     : "border-gray-300 focus:border-secondary focus:ring-secondary"
@@ -756,7 +756,7 @@ export default function TransactionForm({
                   }
                 },
               })}
-              className={`w-full rounded-xl border px-3 py-2 text-base focus:outline-none focus:ring-1 sm:text-sm ${
+              className={`min-h-11 w-full rounded-xl border px-3 py-2 text-base focus:outline-none focus:ring-1 sm:text-sm ${
                 errors.transactionType
                   ? "border-red-300 focus:border-red-500 focus:ring-red-500"
                   : "border-gray-300 focus:border-secondary focus:ring-secondary"
@@ -798,7 +798,7 @@ export default function TransactionForm({
               <select
                 id="budgetId"
                 {...budgetIdField}
-                className={`w-full rounded-xl border px-3 py-2 text-base focus:outline-none focus:ring-1 sm:text-sm ${
+                className={`min-h-11 w-full rounded-xl border px-3 py-2 text-base focus:outline-none focus:ring-1 sm:text-sm ${
                   errors.budgetId
                     ? "border-red-300 focus:border-red-500 focus:ring-red-500"
                     : "border-gray-300 focus:border-secondary focus:ring-secondary"
@@ -843,7 +843,7 @@ export default function TransactionForm({
                   <button
                     type="button"
                     aria-label="Select a budget to see available categories."
-                    className="tap-target group relative"
+                    className="tap-target group relative -my-3"
                   >
                     <Info className="h-4 w-4 text-secondary-600" />
                     <span className="absolute bottom-full left-0 mb-2 hidden w-64 rounded-lg bg-primary-950 p-2 text-left text-xs text-white group-hover:block group-focus:block">
@@ -914,7 +914,7 @@ export default function TransactionForm({
                         });
                       }}
                       disabled={isPending || !selectedBudgetId}
-                      className="w-full flex-1 rounded-xl border border-gray-300 px-2 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:w-auto sm:text-sm"
+                      className="min-h-11 w-full flex-1 rounded-xl border border-gray-300 px-2 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:w-auto sm:text-sm"
                     >
                       <option value="">Select category</option>
                       {categoryOptions.map(
@@ -946,7 +946,7 @@ export default function TransactionForm({
                       }
                       placeholder="Note (optional)"
                       disabled={isPending}
-                      className="w-full flex-1 rounded-xl border border-gray-300 px-2 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                      className="min-h-11 w-full flex-1 rounded-xl border border-gray-300 px-2 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                     />
                     <div className="flex items-center gap-2">
                       <div className="relative w-28 flex-shrink-0">
@@ -964,7 +964,7 @@ export default function TransactionForm({
                           }
                           placeholder="0.00"
                           disabled={isPending}
-                          className="w-full rounded-xl border border-gray-300 py-2 pl-6 pr-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                          className="min-h-11 w-full rounded-xl border border-gray-300 py-2 pl-6 pr-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                         />
                       </div>
                       <button
@@ -1054,7 +1054,7 @@ export default function TransactionForm({
                     }
                     void categoryIdField.onChange(e);
                   }}
-                  className={`w-full rounded-xl border px-3 py-2 text-base focus:outline-none focus:ring-1 sm:text-sm ${
+                  className={`min-h-11 w-full rounded-xl border px-3 py-2 text-base focus:outline-none focus:ring-1 sm:text-sm ${
                     errors.categoryId
                       ? "border-red-300 focus:border-red-500 focus:ring-red-500"
                       : !selectedBudgetId
@@ -1107,20 +1107,10 @@ export default function TransactionForm({
                     )}
                 </select>
                 {selectedBudgetId && categoryOptions.length === 0 && (
-                  <div className="absolute right-2 top-1/2 -translate-y-1/2">
-                    <button
-                      type="button"
-                      aria-label="No categories found for this budget. Pick + New category to add one here."
-                      className="tap-target group relative"
-                    >
-                      <Info className="h-4 w-4 text-gray-400" />
-                      <span className="absolute bottom-full right-0 mb-2 hidden w-64 rounded-lg bg-primary-950 p-2 text-left text-xs text-white group-hover:block group-focus:block">
-                        No categories found for this budget. Pick &ldquo;+ New
-                        category&rdquo; to add one here.
-                        <span className="absolute right-2 top-full h-0 w-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-900"></span>
-                      </span>
-                    </button>
-                  </div>
+                  <p className="mt-1 text-xs text-gray-500">
+                    This budget has no categories. Pick &ldquo;+ New
+                    category&rdquo; to add one.
+                  </p>
                 )}
               </div>
             )}
@@ -1165,7 +1155,7 @@ export default function TransactionForm({
               <p className="mb-1 block text-xs font-medium text-gray-500">
                 Payment method
               </p>
-              <div className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-base text-gray-700 sm:text-sm">
+              <div className="min-h-11 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-base text-gray-700 sm:text-sm">
                 {debitCards[0]?.name}
                 {debitCards[0]?.lastFourDigits
                   ? ` •••• ${debitCards[0].lastFourDigits}`
@@ -1183,7 +1173,7 @@ export default function TransactionForm({
               <select
                 id="cardId"
                 {...register("cardId")}
-                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                className="min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                 disabled={isPending}
               >
                 <option value="">Select a payment method</option>
@@ -1209,7 +1199,7 @@ export default function TransactionForm({
               {...register("description")}
               placeholder="Additional details about this transaction"
               rows={2}
-              className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+              className="min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
               disabled={isPending}
             />
           </div>
@@ -1261,7 +1251,7 @@ export default function TransactionForm({
                       setRecurringFrequency(e.target.value as PeriodType)
                     }
                     disabled={isPending}
-                    className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                    className="min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                   >
                     {Object.values(PeriodType).map((period) => (
                       <option key={period} value={period}>

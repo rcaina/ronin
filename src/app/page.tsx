@@ -72,6 +72,7 @@ import {
   calculateTotalIncomeInWindow,
   calculateUncategorizedSpentInWindow,
   getTransactionDate,
+  isUncategorizedSpending,
   type DateWindow,
   UNCATEGORIZED_LABEL,
 } from "@/lib/utils/spending";
@@ -690,7 +691,9 @@ export default function HomePage() {
                                   ) : (
                                     <span>
                                       {transaction.category?.name ??
-                                        "No category"}
+                                        (isUncategorizedSpending(transaction)
+                                          ? UNCATEGORIZED_LABEL
+                                          : "No category")}
                                     </span>
                                   )}
                                   <span

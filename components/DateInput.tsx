@@ -21,7 +21,7 @@ const DateInput = forwardRef<HTMLInputElement, DateInputProps>(
       <input
         ref={ref}
         type="date"
-        className={`block w-full min-w-0 appearance-none rounded-xl border border-gray-300 px-3 py-2 text-base text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm ${className}`}
+        className={`block min-h-11 w-full min-w-0 appearance-none rounded-xl border border-gray-300 px-3 py-2 text-base text-gray-900 focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm ${className}`}
         {...props}
       />
     );

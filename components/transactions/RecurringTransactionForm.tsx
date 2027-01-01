@@ -63,15 +63,20 @@ interface RecurringTransactionFormProps {
   template?: RecurringTransactionWithRelations;
 }
 
-/** The category the select can show: the template's own, or the one its income funds in full. */
+/**
+ * The category the select can show: the template's own, or the one its income
+ * funds in full. A deleted one is left out, since saving it would be refused.
+ */
 const getSingleCategory = (template?: RecurringTransactionWithRelations) => {
   const [split, ...others] = template?.splits ?? [];
-  if (!split) return template?.category ?? null;
-  return others.length === 0 &&
-    !split.note &&
-    roundToCents(split.amount) === roundToCents(Math.abs(template!.amount))
-    ? split.category
-    : null;
+  const category = split
+    ? others.length === 0 &&
+      !split.note &&
+      roundToCents(split.amount) === roundToCents(Math.abs(template!.amount))
+      ? split.category
+      : null
+    : template?.category;
+  return category && !category.deleted ? category : null;
 };
 
 const toDateInputValue = (value: Date | string): string => {
@@ -141,7 +146,7 @@ export default function RecurringTransactionForm({
   );
   const keepsSplits =
     !!template &&
-    template.splits.length > 0 &&
+    template.splits.some((split) => !split.category.deleted) &&
     !singleCategory &&
     !replacesSplits &&
     watchedType === template.transactionType;
@@ -289,7 +294,7 @@ export default function RecurringTransactionForm({
                 type="text"
                 {...register("name")}
                 placeholder="e.g., Rent, Netflix"
-                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                className="min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                 disabled={isPending}
               />
             </div>
@@ -307,7 +312,7 @@ export default function RecurringTransactionForm({
                   step="0.01"
                   {...register("amount")}
                   placeholder="0.00"
-                  className={`w-full rounded-xl border py-2 pl-8 pr-3 text-base focus:outline-none focus:ring-1 sm:text-sm ${
+                  className={`min-h-11 w-full rounded-xl border py-2 pl-8 pr-3 text-base focus:outline-none focus:ring-1 sm:text-sm ${
                     errors.amount
                       ? "border-red-300 focus:border-red-500 focus:ring-red-500"
                       : "border-gray-300 focus:border-secondary focus:ring-secondary"
@@ -328,7 +333,7 @@ export default function RecurringTransactionForm({
               </label>
               <select
                 {...register("transactionType")}
-                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                className="min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                 disabled={isPending}
               >
                 <option value={TransactionType.REGULAR}>Regular</option>
@@ -343,7 +348,7 @@ export default function RecurringTransactionForm({
               </label>
               <select
                 {...register("frequency")}
-                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                className="min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                 disabled={isPending}
               >
                 {Object.values(PeriodType).map((period) => (
@@ -406,7 +411,7 @@ export default function RecurringTransactionForm({
                     <button
                       type="button"
                       aria-label="Used only to choose a category below. Each occurrence posts into your monthly budget, or the active budget covering its date if you have none."
-                      className="tap-target group relative"
+                      className="tap-target group relative -my-3"
                     >
                       <Info className="h-4 w-4 text-secondary-600" />
                       <span className="absolute bottom-full left-0 mb-2 hidden w-64 rounded-lg bg-primary-950 p-2 text-left text-xs font-normal text-white group-hover:block group-focus:block">
@@ -422,7 +427,7 @@ export default function RecurringTransactionForm({
                       setReferenceBudgetId(e.target.value);
                       setValue("categoryId", "");
                     }}
-                    className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                    className="min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                     disabled={isPending}
                   >
                     <option value="">No reference budget</option>
@@ -442,7 +447,7 @@ export default function RecurringTransactionForm({
                   </label>
                   <select
                     {...register("categoryId")}
-                    className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                    className="min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                     disabled={isPending || !referenceBudgetId}
                   >
                     <option value="">
@@ -471,7 +476,7 @@ export default function RecurringTransactionForm({
               </label>
               <select
                 {...register("cardId")}
-                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                className="min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                 disabled={isPending}
               >
                 <option value="">Select a payment method</option>
@@ -496,7 +501,7 @@ export default function RecurringTransactionForm({
                 {...register("description")}
                 rows={2}
                 placeholder="Additional details"
-                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                className="min-h-11 w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                 disabled={isPending}
               />
             </div>
