@@ -144,28 +144,29 @@ model Budget {
 }
 
 model Category {
-  id                    String                 @id @default(cuid())
-  budgetId              String?
-  budget                Budget?                @relation(fields: [budgetId], references: [id])
-  defaultCategoryId     String?
-  defaultCategory       Category?              @relation("DefaultCategory", fields: [defaultCategoryId], references: [id])
-  budgetCategories      Category[]             @relation("DefaultCategory")
+  id                         String                      @id @default(cuid())
+  budgetId                   String?
+  budget                     Budget?                     @relation(fields: [budgetId], references: [id])
+  defaultCategoryId          String?
+  defaultCategory            Category?                   @relation("DefaultCategory", fields: [defaultCategoryId], references: [id])
+  budgetCategories           Category[]                  @relation("DefaultCategory")
   // Set on templates only (budgetId and defaultCategoryId null): the account that owns it.
-  accountId             String?
-  account               Account?               @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  name                  String
-  group                 CategoryType
-  allocatedAmount       Float?
-  rollover              Boolean                @default(false)
+  accountId                  String?
+  account                    Account?                    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  name                       String
+  group                      CategoryType
+  allocatedAmount            Float?
+  rollover                   Boolean                     @default(false)
   // Continuous budgets: hidden in this month and every later one until unhidden.
-  hiddenFrom            DateTime?              @db.Date
-  transactions          Transaction[]
-  transactionSplits     TransactionSplit[]
-  recurringTransactions RecurringTransaction[]
-  months                CategoryMonth[]
-  createdAt             DateTime               @default(now())
-  updatedAt             DateTime               @updatedAt
-  deleted               DateTime?
+  hiddenFrom                 DateTime?                   @db.Date
+  transactions               Transaction[]
+  transactionSplits          TransactionSplit[]
+  recurringTransactions      RecurringTransaction[]
+  recurringTransactionSplits RecurringTransactionSplit[]
+  months                     CategoryMonth[]
+  createdAt                  DateTime                    @default(now())
+  updatedAt                  DateTime                    @updatedAt
+  deleted                    DateTime?
 
   @@index([id])
   @@index([budgetId])
@@ -282,19 +283,19 @@ model TransactionSplit {
 // `canCreateRecurring` in lib/utils/entitlements.ts); free accounts may still
 // view templates they already have (e.g. after a downgrade).
 model RecurringTransaction {
-  id              String          @id @default(cuid())
+  id              String                      @id @default(cuid())
   name            String?
   description     String?
   amount          Float
-  transactionType TransactionType @default(REGULAR)
+  transactionType TransactionType             @default(REGULAR)
   categoryId      String?
-  category        Category?       @relation(fields: [categoryId], references: [id])
+  category        Category?                   @relation(fields: [categoryId], references: [id])
   cardId          String?
-  card            Card?           @relation(fields: [cardId], references: [id])
+  card            Card?                       @relation(fields: [cardId], references: [id])
   accountId       String
-  account         Account         @relation(fields: [accountId], references: [id])
+  account         Account                     @relation(fields: [accountId], references: [id])
   userId          String
-  user            User            @relation(fields: [userId], references: [id])
+  user            User                        @relation(fields: [userId], references: [id])
   // How often this template fires. ONE_TIME posts a single occurrence at
   // `nextRunAt` and then never runs again (see addPeriod in recurring.ts).
   frequency       PeriodType
@@ -302,17 +303,22 @@ model RecurringTransaction {
   // an occurrence is successfully posted; this pointer (not a separate log)
   // is the idempotency guard for the posting engine.
   nextRunAt       DateTime
+  // Day of month the schedule was set for, so Jan 31 returns to the 31st after
+  // February's 28th. Null on older templates, which use nextRunAt's day.
+  anchorDay       Int?
   // Optional last occurrence date — occurrences past this are never posted
   // and the schedule is considered exhausted.
   endAt           DateTime?
   // User-controlled pause. Also set `true` internally once a schedule is
   // exhausted (ONE_TIME fired, or `endAt` reached), so it doubles as a
   // "done" flag — paused templates are simply skipped by the poster.
-  paused          Boolean         @default(false)
+  paused          Boolean                     @default(false)
+  // Same rules as TransactionSplit: on income, the categories each occurrence funds.
+  splits          RecurringTransactionSplit[]
   transactions    Transaction[]
   deleted         DateTime?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  createdAt       DateTime                    @default(now())
+  updatedAt       DateTime                    @updatedAt
 
   @@index([accountId])
   @@index([userId])
@@ -322,6 +328,20 @@ model RecurringTransaction {
   @@index([paused])
   @@index([deleted])
   @@map("recurring_transactions")
+}
+
+model RecurringTransactionSplit {
+  id                     String               @id @default(cuid())
+  recurringTransactionId String
+  recurringTransaction   RecurringTransaction @relation(fields: [recurringTransactionId], references: [id], onDelete: Cascade)
+  categoryId             String
+  category               Category             @relation(fields: [categoryId], references: [id])
+  amount                 Float
+  note                   String?
+
+  @@index([recurringTransactionId])
+  @@index([categoryId])
+  @@map("recurring_transaction_splits")
 }
 
 // An in-app notification for a single user, created by the trigger-evaluation

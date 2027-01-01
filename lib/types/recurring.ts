@@ -1,4 +1,9 @@
-import type { Card, Category, RecurringTransaction } from "@prisma/client";
+import type {
+  Card,
+  Category,
+  RecurringTransaction,
+  RecurringTransactionSplit,
+} from "@prisma/client";
 import type {
   CreateRecurringTransactionSchema,
   UpdateRecurringTransactionSchema,
@@ -19,6 +24,8 @@ export type RecurringTransactionWithRelations = RecurringTransaction & {
       })
     | null;
   card: Card | null;
+  /** On income, the categories each occurrence funds. */
+  splits: (RecurringTransactionSplit & { category: Category })[];
   /** Next up-to-3 occurrence dates from the current `nextRunAt`, for the
    * "upcoming" preview — doesn't mutate anything. */
   upcomingOccurrences: string[] | Date[];

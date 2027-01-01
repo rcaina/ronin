@@ -206,6 +206,7 @@ export async function mergeCategories(
     await tx.transaction.updateMany(repoint);
     await tx.transactionSplit.updateMany(repoint);
     await tx.recurringTransaction.updateMany(repoint);
+    await tx.recurringTransactionSplit.updateMany(repoint);
 
     const monthPlans = mergeMonthPlans(copies);
     if (monthPlans.length > 0) {
@@ -257,6 +258,7 @@ export async function mergeCategories(
   await tx.transaction.updateMany(repointSources);
   await tx.transactionSplit.updateMany(repointSources);
   await tx.recurringTransaction.updateMany(repointSources);
+  await tx.recurringTransactionSplit.updateMany(repointSources);
 
   await tx.category.updateMany({
     where: { id: { in: sourceIds } },

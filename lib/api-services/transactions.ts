@@ -68,7 +68,7 @@ const transactionInclude = {
 } as const;
 
 // Every split categoryId must belong to the transaction's own budget.
-async function validateSplitCategoriesBelongToBudget(
+export async function validateSplitCategoriesBelongToBudget(
   tx: PrismaClientTx,
   budgetId: string,
   splits: TransactionSplitInput[],
@@ -310,11 +310,12 @@ export const assertOwnedCategory = async (
       deleted: null,
       budget: { accountId, deleted: null, ...(budgetId && { id: budgetId }) },
     },
-    select: { id: true },
+    select: { id: true, budgetId: true },
   });
   if (!category) {
     throw new HttpError("Category not found", 404);
   }
+  return category;
 };
 
 /** 404 unless the card is in one of the account's budgets or is a general card of an account member; with `budgetId`, only a card of that budget. */
@@ -349,7 +350,7 @@ export const assertOwnedCard = async (
 };
 
 // Ready to Assign only counts income on a debit card, so only that income may fund categories.
-const assertIncomeCanFund = (card: { cardType: CardType } | null) => {
+export const assertIncomeCanFund = (card: { cardType: CardType } | null) => {
   if (!card || !isDebitCard(card)) {
     throw new HttpError(INCOME_NEEDS_DEBIT_CARD, 400);
   }

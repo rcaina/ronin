@@ -1,4 +1,9 @@
-import type { BudgetStatus, PeriodType } from "@prisma/client";
+import {
+  TransactionType,
+  type BudgetStatus,
+  type PeriodType,
+} from "@prisma/client";
+import { roundToCents } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
 // Pure, framework-agnostic date math for the recurring-transactions posting
@@ -12,17 +17,48 @@ export interface RecurringSchedule {
   frequency: PeriodType;
   nextRunAt: Date;
   endAt?: Date | null;
+  /** Day of month the schedule was set for; null on older templates. */
+  anchorDay?: number | null;
 }
+
+const daysInUTCMonth = (date: Date): number =>
+  new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+
+/**
+ * The day of month a schedule keeps to. The stored anchor holds only while
+ * `nextRunAt` still sits on it (or on a shorter month's last day).
+ */
+export const getAnchorDay = ({
+  nextRunAt,
+  anchorDay,
+}: Pick<RecurringSchedule, "nextRunAt" | "anchorDay">): number =>
+  anchorDay &&
+  Math.min(anchorDay, daysInUTCMonth(nextRunAt)) === nextRunAt.getUTCDate()
+    ? anchorDay
+    : nextRunAt.getUTCDate();
 
 /**
  * Adds one period to `date` for the given frequency, using UTC field math so
  * the result is stable regardless of the host timezone (no DST skew).
+ * Month-based periods land on `anchorDay`, or the month's last day if shorter.
  * `ONE_TIME` has no next occurrence — callers must never advance past a
  * ONE_TIME template's single firing (see `computeDueOccurrences`, which
  * never calls this for `ONE_TIME`).
  */
-export const addPeriod = (date: Date, period: PeriodType): Date => {
+export const addPeriod = (
+  date: Date,
+  period: PeriodType,
+  anchorDay: number = date.getUTCDate(),
+): Date => {
   const next = new Date(date.getTime());
+  const addMonths = (months: number): Date => {
+    next.setUTCDate(1);
+    next.setUTCMonth(next.getUTCMonth() + months);
+    next.setUTCDate(Math.min(anchorDay, daysInUTCMonth(next)));
+    return next;
+  };
   switch (period) {
     case "DAILY":
       next.setUTCDate(next.getUTCDate() + 1);
@@ -31,14 +67,11 @@ export const addPeriod = (date: Date, period: PeriodType): Date => {
       next.setUTCDate(next.getUTCDate() + 7);
       return next;
     case "MONTHLY":
-      next.setUTCMonth(next.getUTCMonth() + 1);
-      return next;
+      return addMonths(1);
     case "QUARTERLY":
-      next.setUTCMonth(next.getUTCMonth() + 3);
-      return next;
+      return addMonths(3);
     case "YEARLY":
-      next.setUTCFullYear(next.getUTCFullYear() + 1);
-      return next;
+      return addMonths(12);
     case "ONE_TIME":
       throw new Error("ONE_TIME schedules have no next occurrence");
   }
@@ -79,6 +112,7 @@ export const computeDueOccurrences = (
   now: Date,
 ): DueOccurrencesResult => {
   const occurrences: Date[] = [];
+  const anchorDay = getAnchorDay(schedule);
   let cursor: Date | null = schedule.nextRunAt;
 
   while (cursor !== null && cursor.getTime() <= now.getTime()) {
@@ -91,7 +125,7 @@ export const computeDueOccurrences = (
     cursor =
       schedule.frequency === "ONE_TIME"
         ? null
-        : addPeriod(cursor, schedule.frequency);
+        : addPeriod(cursor, schedule.frequency, anchorDay);
   }
 
   // The pointer may have advanced past `endAt` without ever being <= `now`
@@ -130,11 +164,12 @@ export const previewUpcomingOccurrences = (
   }
 
   const dates: Date[] = [];
+  const anchorDay = getAnchorDay(schedule);
   let cursor = schedule.nextRunAt;
   while (dates.length < count) {
     if (schedule.endAt && cursor.getTime() > schedule.endAt.getTime()) break;
     dates.push(cursor);
-    cursor = addPeriod(cursor, schedule.frequency);
+    cursor = addPeriod(cursor, schedule.frequency, anchorDay);
   }
   return dates;
 };
@@ -178,4 +213,77 @@ export const findBudgetForOccurrence = <B extends BudgetWindow>(
   return candidates.reduce((latest, candidate) =>
     candidate.startAt.getTime() > latest.startAt.getTime() ? candidate : latest,
   );
+};
+
+interface TemplateCategory {
+  id: string;
+  budgetId: string | null;
+  deleted: Date | null;
+}
+
+/** The parts of a template that decide which categories an occurrence lands in. */
+export interface CategorizedTemplate {
+  transactionType: TransactionType;
+  amount: number;
+  category: TemplateCategory | null;
+  splits: { amount: number; note: string | null; category: TemplateCategory }[];
+}
+
+/** The budget a template's categories sit in, if it has any. */
+export const getTemplateBudgetId = (template: {
+  category: { budgetId: string | null } | null;
+  splits: { category: { budgetId: string | null } }[];
+}): string | null =>
+  template.category?.budgetId ?? template.splits[0]?.category.budgetId ?? null;
+
+/**
+ * The category or splits an occurrence posts with in `budgetId`. A category
+ * that was deleted or sits in another budget can't take it: a purchase then
+ * posts uncategorized, and that part of an income stays in Ready to assign.
+ */
+export const categorizeOccurrence = (
+  template: CategorizedTemplate,
+  budgetId: string,
+  onDebitCard: boolean,
+): {
+  categoryId: string | null;
+  splits: { categoryId: string; amount: number; note: string | null }[];
+} => {
+  const isUsable = (category: TemplateCategory) =>
+    !category.deleted && category.budgetId === budgetId;
+  const toSplits = (legs: CategorizedTemplate["splits"]) =>
+    legs.map(({ amount, note, category }) => ({
+      categoryId: category.id,
+      amount,
+      note,
+    }));
+  const { category, splits } = template;
+
+  if (template.transactionType === TransactionType.INCOME) {
+    // Templates saved before income could fund categories hold a plain category.
+    const amount = roundToCents(template.amount);
+    const legs =
+      splits.length === 0 && category && amount > 0
+        ? [{ amount, note: null, category }]
+        : splits;
+    return {
+      categoryId: null,
+      splits: onDebitCard
+        ? toSplits(legs.filter((leg) => isUsable(leg.category)))
+        : [],
+    };
+  }
+
+  if (splits.length > 0) {
+    return {
+      categoryId: null,
+      splits: splits.every((leg) => isUsable(leg.category))
+        ? toSplits(splits)
+        : [],
+    };
+  }
+  return {
+    categoryId: category && isUsable(category) ? category.id : null,
+    splits: [],
+  };
 };
