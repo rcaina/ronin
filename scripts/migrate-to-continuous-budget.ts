@@ -167,6 +167,10 @@ async function mergeAccount(
       where: fromSources,
       data: toTarget,
     });
+    await tx.recurringTransactionSplit.updateMany({
+      where: fromSources,
+      data: toTarget,
+    });
 
     const rows = [...group.months].map(([month, assigned]) => ({
       categoryId: targetId,

@@ -6,6 +6,7 @@ import {
   calculateCategorySpent,
 } from "../utils/spending";
 import {
+  computeCarry,
   effectivePlanned,
   getMonthWindow,
   projectCategoryToMonth,
@@ -293,6 +294,8 @@ export const evaluateBudgetNotificationsForAccount = async (
           name: true,
           allocatedAmount: true,
           hiddenFrom: true,
+          rollover: true,
+          createdAt: true,
           months: {
             where: { month: { lte: monthWindow.start } },
             select: { month: true, assigned: true, hidden: true },
@@ -344,11 +347,14 @@ export const evaluateBudgetNotificationsForAccount = async (
     const isContinuous = budget.kind === "CONTINUOUS";
     for (const stored of budget.categories) {
       const category = isContinuous
-        ? projectCategoryToMonth(
-            stored,
-            monthWindow,
-            effectivePlanned(stored, month),
-          )
+        ? {
+            ...projectCategoryToMonth(
+              stored,
+              monthWindow,
+              effectivePlanned(stored, month),
+            ),
+            carry: computeCarry(stored, month),
+          }
         : stored;
       const thresholdCandidate = evaluateCategoryThreshold({
         categoryId: category.id,

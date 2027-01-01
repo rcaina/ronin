@@ -39,6 +39,7 @@ import { useReports } from "@/lib/data-hooks/reports/useReports";
 import { UpgradeRequiredError } from "@/lib/data-hooks/services/http";
 import type { ReportRange } from "@/lib/api-schemas/reports";
 import { cn, formatMetricCurrency } from "@/lib/utils";
+import { UNCATEGORIZED_LABEL } from "@/lib/utils/spending";
 
 interface RangeOption {
   value: ReportRange;
@@ -58,6 +59,9 @@ const RANGE_OPTIONS: RangeOption[] = [
 ];
 
 const GROUP_ORDER = ["NEEDS", "WANTS", "INVESTMENT"] as const;
+
+const groupColor = (group: string | null) =>
+  GROUP_COLORS[group ?? ""] ?? STATUS_COLORS.neutral;
 
 const UPGRADE_REASON =
   "Cross-budget report history is a Premium feature. Upgrade to Premium to view trends and comparisons beyond your current budget.";
@@ -147,9 +151,15 @@ export default function ReportsPage() {
   );
 
   const hasSpendingOverTime = spendingOverTime.some((p) => p.spending > 0);
-  const hasGroupSplit = groupSplitOverTime.some(
-    (p) => p.NEEDS + p.WANTS + p.INVESTMENT > 0,
+  const hasUncategorized = groupSplitOverTime.some(
+    (p) => p.UNCATEGORIZED !== 0,
   );
+  const legendGroups = hasUncategorized
+    ? [...GROUP_ORDER, UNCATEGORIZED_LABEL]
+    : GROUP_ORDER;
+  const hasGroupSplit =
+    hasUncategorized ||
+    groupSplitOverTime.some((p) => p.NEEDS + p.WANTS + p.INVESTMENT > 0);
   const hasIncomeVsSpending = incomeVsSpendingOverTime.some(
     (p) => p.income > 0 || p.spending > 0,
   );
@@ -402,18 +412,18 @@ export default function ReportsPage() {
                           {categoryBreakdown.map((entry) => (
                             <Cell
                               key={entry.categoryId}
-                              fill={GROUP_COLORS[entry.group]}
+                              fill={groupColor(entry.group)}
                             />
                           ))}
                         </Bar>
                       </BarChart>
                     </ChartContainer>
                     <div className="mt-3 flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs">
-                      {GROUP_ORDER.map((group) => (
+                      {legendGroups.map((group) => (
                         <div key={group} className="flex items-center gap-1.5">
                           <div
                             className="h-2 w-2 rounded-full"
-                            style={{ backgroundColor: GROUP_COLORS[group] }}
+                            style={{ backgroundColor: groupColor(group) }}
                           />
                           <span className="capitalize text-gray-500">
                             {group.toLowerCase()}
@@ -494,6 +504,17 @@ export default function ReportsPage() {
                             fill={GROUP_COLORS.INVESTMENT}
                             fillOpacity={0.55}
                           />
+                          {hasUncategorized && (
+                            <Area
+                              type="monotone"
+                              dataKey="UNCATEGORIZED"
+                              name={UNCATEGORIZED_LABEL}
+                              stackId="groups"
+                              stroke={STATUS_COLORS.neutral}
+                              fill={STATUS_COLORS.neutral}
+                              fillOpacity={0.55}
+                            />
+                          )}
                         </AreaChart>
                       </ChartContainer>
                     </div>
@@ -506,11 +527,11 @@ export default function ReportsPage() {
                   />
                 )}
                 <div className="mt-3 flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs">
-                  {GROUP_ORDER.map((group) => (
+                  {legendGroups.map((group) => (
                     <div key={group} className="flex items-center gap-1.5">
                       <div
                         className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: GROUP_COLORS[group] }}
+                        style={{ backgroundColor: groupColor(group) }}
                       />
                       <span className="capitalize text-gray-500">
                         {group.toLowerCase()}

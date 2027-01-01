@@ -29,9 +29,12 @@ export function normalizeSplits<T extends TransactionSplitInput>(
  */
 export function splitsRefusal(
   transactionType: TransactionType,
-  splits: Pick<TransactionSplitInput, "amount">[],
+  splits: Pick<TransactionSplitInput, "amount" | "categoryId">[],
   amount: number,
 ): { field: "transactionType" | "splits"; message: string } | null {
+  if (new Set(splits.map((split) => split.categoryId)).size < splits.length) {
+    return { field: "splits", message: "Each category can only appear once" };
+  }
   const over = roundToCents(
     splits.reduce((total, split) => total + split.amount, 0) - amount,
   );
