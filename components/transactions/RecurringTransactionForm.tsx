@@ -21,6 +21,14 @@ import type { RecurringTransactionWithRelations } from "@/lib/types/recurring";
 import { PeriodType, TransactionType } from "@prisma/client";
 import { UpgradeRequiredError } from "@/lib/data-hooks/services/http";
 import UpgradeModal from "../UpgradeModal";
+import { formatCurrency, roundToCents } from "@/lib/utils";
+import { isDebitCard } from "@/lib/utils/cards";
+import { getTemplateBudgetId } from "@/lib/utils/recurring";
+import { INCOME_NEEDS_DEBIT_CARD } from "@/lib/utils/transaction-update";
+import {
+  getIncomeFundsLabel,
+  getSplitBadgeLabel,
+} from "@/lib/utils/transactions";
 
 const FREQUENCY_LABELS: Record<PeriodType, string> = {
   DAILY: "Daily",
@@ -55,6 +63,17 @@ interface RecurringTransactionFormProps {
   template?: RecurringTransactionWithRelations;
 }
 
+/** The category the select can show: the template's own, or the one its income funds in full. */
+const getSingleCategory = (template?: RecurringTransactionWithRelations) => {
+  const [split, ...others] = template?.splits ?? [];
+  if (!split) return template?.category ?? null;
+  return others.length === 0 &&
+    !split.note &&
+    roundToCents(split.amount) === roundToCents(Math.abs(template!.amount))
+    ? split.category
+    : null;
+};
+
 const toDateInputValue = (value: Date | string): string => {
   const date = value instanceof Date ? value : new Date(value);
   return date.toISOString().split("T")[0]!;
@@ -88,13 +107,18 @@ export default function RecurringTransactionForm({
   const { data: budgetCategories = [] } =
     useBudgetCategories(referenceBudgetId);
   const [upgradeReason, setUpgradeReason] = useState<string | null>(null);
+  // Splits the select can't show stay as they are until the user replaces them.
+  const [replacesSplits, setReplacesSplits] = useState(false);
+  const singleCategory = getSingleCategory(template);
 
   const {
     register,
     handleSubmit,
     reset,
     formState: { errors },
+    setError,
     setValue,
+    watch,
   } = useForm<RecurringFormData>({
     resolver: zodResolver(recurringSchema),
     defaultValues: {
@@ -110,8 +134,21 @@ export default function RecurringTransactionForm({
     },
   });
 
+  const watchedType = watch("transactionType");
+  const isIncome = watchedType === TransactionType.INCOME;
+  const splitTotal = roundToCents(
+    (template?.splits ?? []).reduce((sum, split) => sum + split.amount, 0),
+  );
+  const keepsSplits =
+    !!template &&
+    template.splits.length > 0 &&
+    !singleCategory &&
+    !replacesSplits &&
+    watchedType === template.transactionType;
+
   useEffect(() => {
     if (!isOpen) return;
+    setReplacesSplits(false);
     referencePicked.current = false;
     setReferenceBudgetId("");
 
@@ -123,7 +160,7 @@ export default function RecurringTransactionForm({
       setValue("frequency", template.frequency);
       setValue("nextRunAt", toDateInputValue(template.nextRunAt));
       setValue("endAt", template.endAt ? toDateInputValue(template.endAt) : "");
-      setValue("categoryId", template.categoryId ?? "");
+      setValue("categoryId", getSingleCategory(template)?.id ?? "");
       setValue("cardId", template.cardId ?? "");
     } else {
       reset({
@@ -146,7 +183,7 @@ export default function RecurringTransactionForm({
       return;
     }
     referencePicked.current = true;
-    const templateBudgetId = template?.category?.budgetId;
+    const templateBudgetId = template && getTemplateBudgetId(template);
     setReferenceBudgetId(
       activeBudgets.find((budget) => budget.id === templateBudgetId)?.id ??
         findContinuousBudgetId(activeBudgets) ??
@@ -157,17 +194,33 @@ export default function RecurringTransactionForm({
   // A reference budget is only used to filter the category dropdown — the
   // template itself doesn't store a budgetId (see lib/api-schemas/recurring.ts).
   const currentCategoryStillListed = budgetCategories.some(
-    (bc) => bc.id === template?.categoryId,
+    (bc) => bc.id === singleCategory?.id,
   );
 
   // The select swaps the "(current category)" fallback for the loaded option; re-select it.
   useEffect(() => {
-    if (currentCategoryStillListed && template?.categoryId) {
-      setValue("categoryId", template.categoryId);
+    if (currentCategoryStillListed && singleCategory) {
+      setValue("categoryId", singleCategory.id);
     }
-  }, [currentCategoryStillListed, template, setValue]);
+  }, [currentCategoryStillListed, singleCategory, setValue]);
 
   const onSubmit = (data: RecurringFormData) => {
+    if (keepsSplits && parseFloat(data.amount) < splitTotal) {
+      setError("amount", {
+        message: `${formatCurrency(splitTotal)} of this funds categories, so it can't be less`,
+      });
+      return;
+    }
+    const card = cards.find((option) => option.id === data.cardId);
+    if (
+      isIncome &&
+      (keepsSplits || data.categoryId) &&
+      (!card || !isDebitCard(card))
+    ) {
+      setError("cardId", { message: INCOME_NEEDS_DEBIT_CARD });
+      return;
+    }
+
     const payload = {
       name: data.name?.trim() ? data.name.trim() : undefined,
       description: data.description?.trim()
@@ -178,7 +231,7 @@ export default function RecurringTransactionForm({
       frequency: data.frequency,
       nextRunAt: new Date(data.nextRunAt).toISOString(),
       endAt: data.endAt ? new Date(data.endAt).toISOString() : undefined,
-      categoryId: data.categoryId ?? undefined,
+      categoryId: keepsSplits ? undefined : (data.categoryId ?? undefined),
       cardId: data.cardId ?? undefined,
     };
 
@@ -236,7 +289,7 @@ export default function RecurringTransactionForm({
                 type="text"
                 {...register("name")}
                 placeholder="e.g., Rent, Netflix"
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                 disabled={isPending}
               />
             </div>
@@ -246,7 +299,7 @@ export default function RecurringTransactionForm({
                 Amount <span className="text-red-500">*</span>
               </label>
               <div className="relative">
-                <span className="absolute left-3 top-2 text-sm text-gray-500">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-base text-gray-500 sm:text-sm">
                   $
                 </span>
                 <input
@@ -254,7 +307,7 @@ export default function RecurringTransactionForm({
                   step="0.01"
                   {...register("amount")}
                   placeholder="0.00"
-                  className={`w-full rounded-md border py-2 pl-8 pr-3 text-sm focus:outline-none focus:ring-1 ${
+                  className={`w-full rounded-xl border py-2 pl-8 pr-3 text-base focus:outline-none focus:ring-1 sm:text-sm ${
                     errors.amount
                       ? "border-red-300 focus:border-red-500 focus:ring-red-500"
                       : "border-gray-300 focus:border-secondary focus:ring-secondary"
@@ -275,7 +328,7 @@ export default function RecurringTransactionForm({
               </label>
               <select
                 {...register("transactionType")}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                 disabled={isPending}
               >
                 <option value={TransactionType.REGULAR}>Regular</option>
@@ -290,7 +343,7 @@ export default function RecurringTransactionForm({
               </label>
               <select
                 {...register("frequency")}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                 disabled={isPending}
               >
                 {Object.values(PeriodType).map((period) => (
@@ -320,68 +373,97 @@ export default function RecurringTransactionForm({
               <DateInput {...register("endAt")} disabled={isPending} />
             </div>
 
-            <div>
-              <label className="mb-1 flex items-center gap-2 text-sm font-medium text-gray-700">
-                <span>Reference budget</span>
-                <button
-                  type="button"
-                  aria-label="Used only to choose a category below. Each occurrence posts into your monthly budget, or the active budget covering its date if you have none."
-                  className="group relative"
-                >
-                  <Info className="h-4 w-4 text-secondary-600" />
-                  <span className="absolute bottom-full left-0 mb-2 hidden w-64 rounded-lg bg-primary-950 p-2 text-left text-xs font-normal text-white group-hover:block group-focus:block">
-                    Used only to choose a category below. Each occurrence posts
-                    into your monthly budget, or the active budget covering its
-                    date if you have none.
+            {keepsSplits ? (
+              <div className="sm:col-span-2">
+                <p className="text-sm font-medium text-gray-700">
+                  {isIncome ? "Funded categories" : "Categories"}
+                </p>
+                <div className="flex min-h-11 items-center justify-between gap-3 text-sm text-gray-600">
+                  <span>
+                    {isIncome
+                      ? getIncomeFundsLabel(template.splits)
+                      : getSplitBadgeLabel(template.splits.length)}{" "}
+                    <span className="tabular-nums">
+                      ({formatCurrency(splitTotal)})
+                    </span>
                   </span>
-                </button>
-              </label>
-              <select
-                value={referenceBudgetId}
-                onChange={(e) => {
-                  setReferenceBudgetId(e.target.value);
-                  setValue("categoryId", "");
-                }}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
-                disabled={isPending}
-              >
-                <option value="">No reference budget</option>
-                {activeBudgets.map((budget) => (
-                  <option key={budget.id} value={budget.id}>
-                    {budget.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setReplacesSplits(true)}
+                    disabled={isPending}
+                  >
+                    Use one category
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className="mb-1 flex items-center gap-2 text-sm font-medium text-gray-700">
+                    <span>Reference budget</span>
+                    <button
+                      type="button"
+                      aria-label="Used only to choose a category below. Each occurrence posts into your monthly budget, or the active budget covering its date if you have none."
+                      className="tap-target group relative"
+                    >
+                      <Info className="h-4 w-4 text-secondary-600" />
+                      <span className="absolute bottom-full left-0 mb-2 hidden w-64 rounded-lg bg-primary-950 p-2 text-left text-xs font-normal text-white group-hover:block group-focus:block">
+                        Used only to choose a category below. Each occurrence
+                        posts into your monthly budget, or the active budget
+                        covering its date if you have none.
+                      </span>
+                    </button>
+                  </label>
+                  <select
+                    value={referenceBudgetId}
+                    onChange={(e) => {
+                      setReferenceBudgetId(e.target.value);
+                      setValue("categoryId", "");
+                    }}
+                    className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                    disabled={isPending}
+                  >
+                    <option value="">No reference budget</option>
+                    {activeBudgets.map((budget) => (
+                      <option key={budget.id} value={budget.id}>
+                        {budget.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                Category (optional)
-              </label>
-              <select
-                {...register("categoryId")}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
-                disabled={isPending || !referenceBudgetId}
-              >
-                <option value="">
-                  {referenceBudgetId
-                    ? "No category"
-                    : "Select a reference budget first"}
-                </option>
-                {budgetCategories.map((bc) => (
-                  <option key={bc.id} value={bc.id}>
-                    {bc.name}
-                  </option>
-                ))}
-                {isEditing &&
-                  template?.category &&
-                  !currentCategoryStillListed && (
-                    <option value={template.categoryId ?? ""}>
-                      {template.category.name} (current category)
+                <div>
+                  <label className="mb-1 block text-sm font-medium text-gray-700">
+                    {isIncome
+                      ? "Fund a category (optional)"
+                      : "Category (optional)"}
+                  </label>
+                  <select
+                    {...register("categoryId")}
+                    className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
+                    disabled={isPending || !referenceBudgetId}
+                  >
+                    <option value="">
+                      {referenceBudgetId
+                        ? "No category"
+                        : "Select a reference budget first"}
                     </option>
-                  )}
-              </select>
-            </div>
+                    {budgetCategories.map((bc) => (
+                      <option key={bc.id} value={bc.id}>
+                        {bc.name}
+                      </option>
+                    ))}
+                    {singleCategory && !currentCategoryStillListed && (
+                      <option value={singleCategory.id}>
+                        {singleCategory.name} (current category)
+                      </option>
+                    )}
+                  </select>
+                </div>
+              </>
+            )}
 
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">
@@ -389,7 +471,7 @@ export default function RecurringTransactionForm({
               </label>
               <select
                 {...register("cardId")}
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                 disabled={isPending}
               >
                 <option value="">Select a payment method</option>
@@ -399,6 +481,11 @@ export default function RecurringTransactionForm({
                   </option>
                 ))}
               </select>
+              {errors.cardId && (
+                <p className="mt-1 text-sm text-red-600">
+                  {errors.cardId.message}
+                </p>
+              )}
             </div>
 
             <div className="sm:col-span-2">
@@ -409,7 +496,7 @@ export default function RecurringTransactionForm({
                 {...register("description")}
                 rows={2}
                 placeholder="Additional details"
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary"
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-base focus:border-secondary focus:outline-none focus:ring-1 focus:ring-secondary sm:text-sm"
                 disabled={isPending}
               />
             </div>
