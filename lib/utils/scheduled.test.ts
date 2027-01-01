@@ -116,8 +116,8 @@ describe("toStoredDate", () => {
   });
 
   it("is not scheduled on the day it names", () => {
-    expect(isScheduled({ occurredAt: toStoredDate("2026-12-02") }, cutoff)).toBe(
-      false,
-    );
+    expect(
+      isScheduled({ occurredAt: toStoredDate("2026-12-02") }, cutoff),
+    ).toBe(false);
   });
 });
