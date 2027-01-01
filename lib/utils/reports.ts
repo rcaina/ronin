@@ -5,6 +5,9 @@ import {
   calculateBudgetSpentInWindow,
   calculateCategorySpentInWindow,
   calculateTotalIncomeInWindow,
+  calculateUncategorizedSpentInWindow,
+  UNCATEGORIZED_ID,
+  UNCATEGORIZED_LABEL,
   type DateWindow,
   type IncomeBudget,
   type SpendingCategory,
@@ -266,7 +269,8 @@ export const calculateSpendingOverTime = (
 export interface CategoryBreakdownPoint {
   categoryId: string;
   name: string;
-  group: CategoryType;
+  /** Null for the uncategorized line. */
+  group: CategoryType | null;
   amount: number;
 }
 
@@ -301,6 +305,22 @@ export const calculateCategoryBreakdown = (
     }
   }
 
+  const uncategorized = roundToCents(
+    budgets.reduce(
+      (sum, budget) =>
+        sum + calculateUncategorizedSpentInWindow(budget, window),
+      0,
+    ),
+  );
+  if (uncategorized > 0) {
+    totals.set(UNCATEGORIZED_ID, {
+      categoryId: UNCATEGORIZED_ID,
+      name: UNCATEGORIZED_LABEL,
+      group: null,
+      amount: uncategorized,
+    });
+  }
+
   return [...totals.values()].sort((a, b) => b.amount - a.amount);
 };
 
@@ -310,22 +330,28 @@ export interface GroupSplitPoint {
   NEEDS: number;
   WANTS: number;
   INVESTMENT: number;
+  UNCATEGORIZED: number;
 }
 
-/** Spending per bucket, split by category group (Needs/Wants/Investment). */
+/** Spending per bucket, split by category group, with the uncategorized rest. */
 export const calculateGroupSplitOverTime = (
   budgets: ReportBudget[],
   window: DateWindow,
   granularity: ReportGranularity = pickGranularity(window),
 ): GroupSplitPoint[] =>
   generateReportBuckets(window, granularity).map((bucket) => {
-    const totals: Record<CategoryType, number> = {
+    const totals: Record<CategoryType | "UNCATEGORIZED", number> = {
       NEEDS: 0,
       WANTS: 0,
       INVESTMENT: 0,
+      UNCATEGORIZED: 0,
     };
 
     for (const budget of budgets) {
+      totals.UNCATEGORIZED += calculateUncategorizedSpentInWindow(
+        budget,
+        bucket,
+      );
       for (const category of budget.categories ?? []) {
         totals[category.group] += calculateCategorySpentInWindow(
           category,
@@ -340,6 +366,7 @@ export const calculateGroupSplitOverTime = (
       NEEDS: roundToCents(totals.NEEDS),
       WANTS: roundToCents(totals.WANTS),
       INVESTMENT: roundToCents(totals.INVESTMENT),
+      UNCATEGORIZED: roundToCents(totals.UNCATEGORIZED),
     };
   });
 

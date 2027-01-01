@@ -29,6 +29,7 @@ import MissingDateWarning from "@/components/transactions/MissingDateWarning";
 import ScheduledBadge from "@/components/transactions/ScheduledBadge";
 import { useState, useEffect } from "react";
 import EditBudgetModal from "@/components/budgets/EditBudgetModal";
+import UncategorizedLine from "@/components/budgets/UncategorizedLine";
 import BudgetStrategyIndicator from "@/components/budgets/BudgetStrategyIndicator";
 import LockedBudgetGate from "./LockedBudgetGate";
 import { TransactionType, type Transaction } from "@prisma/client";
@@ -44,6 +45,8 @@ import {
   calculateCategorySpent,
   getCategoryStatus,
   getTransactionDate,
+  isUncategorizedSpending,
+  UNCATEGORIZED_LABEL,
 } from "@/lib/utils/spending";
 import { useDeleteTransaction } from "@/lib/data-hooks/transactions/useTransactions";
 import type {
@@ -189,6 +192,7 @@ const BudgetDetailsPage = () => {
     totalRemaining,
     spendingPercentage,
     categorySpendingData,
+    uncategorizedSpent,
     dailySpendingData,
     categoryUsageData,
   } = useBudgetDetailStats(budget);
@@ -847,6 +851,13 @@ const BudgetDetailsPage = () => {
                         </div>
                       );
                     })}
+                  {uncategorizedSpent !== 0 && (
+                    <UncategorizedLine
+                      budgetId={String(id)}
+                      month={budget.kind === "CONTINUOUS" ? month : undefined}
+                      amount={uncategorizedSpent}
+                    />
+                  )}
                 </div>
               </div>
 
@@ -1049,8 +1060,21 @@ const BudgetDetailsPage = () => {
                     };
                   });
 
+                  const uncategorizedTransactions = (budget.transactions ?? [])
+                    .filter(isUncategorizedSpending)
+                    .map((transaction) => ({
+                      ...transaction,
+                      category: null,
+                      categoryName: UNCATEGORIZED_LABEL,
+                      categoryGroup: undefined as string | undefined,
+                      splits: undefined as
+                        | TransactionSplitWithCategory[]
+                        | undefined,
+                    }));
+
                   const allTransactions = [
                     ...categoryTransactions,
+                    ...uncategorizedTransactions,
                     ...splitParentTransactions,
                   ];
 

@@ -105,6 +105,22 @@ describe("calculateBudgetSpent", () => {
     };
     expect(calculateBudgetSpent(budget)).toBe(100);
   });
+
+  it("counts purchases and returns that have no category, and no other loose row", () => {
+    const budget = {
+      categories: [{ transactions: [tx(TransactionType.REGULAR, 40)] }],
+      transactions: [
+        tx(TransactionType.REGULAR, 25, { categoryId: null }),
+        tx(TransactionType.RETURN, 5, { categoryId: null }),
+        tx(TransactionType.INCOME, 1000, { categoryId: null }),
+        tx(TransactionType.CARD_PAYMENT, 300, { categoryId: null }),
+        tx(TransactionType.REGULAR, 40, { categoryId: "groceries" }),
+        tx(TransactionType.REGULAR, 70, { categoryId: null, splits: [{}] }),
+      ],
+    };
+    expect(calculateBudgetSpent(budget)).toBe(60);
+    expect(flattenBudgetTransactions([budget])).toHaveLength(3);
+  });
 });
 
 describe("calculateTotalIncome", () => {

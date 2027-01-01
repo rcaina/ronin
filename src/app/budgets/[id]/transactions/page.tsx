@@ -8,7 +8,13 @@ import {
   useDeleteTransaction,
   useCreateTransaction,
 } from "@/lib/data-hooks/transactions/useTransactions";
-import { getTransactionDate } from "@/lib/utils/spending";
+import {
+  getTransactionDate,
+  isUncategorizedSpending,
+  sumTransactionSpending,
+  UNCATEGORIZED_ID,
+  UNCATEGORIZED_LABEL,
+} from "@/lib/utils/spending";
 import { useCards } from "@/lib/data-hooks/cards/useCards";
 import {
   DollarSign,
@@ -47,7 +53,6 @@ import Button from "@/components/Button";
 import { useBudget } from "@/lib/data-hooks/budgets/useBudget";
 import { useBudgetMonth, useScheduledCutoff } from "@/lib/utils/hooks";
 import { isScheduled } from "@/lib/utils/scheduled";
-import { sumTransactionSpending } from "@/lib/utils/spending";
 import ScheduledBadge from "@/components/transactions/ScheduledBadge";
 import { formatMonthLabel } from "@/lib/utils/budget-month";
 import { TransactionType, CategoryType } from "@prisma/client";
@@ -275,6 +280,8 @@ const BudgetTransactionsPageContent = () => {
         // split transactions) any of its splits' categories.
         const matchesCategory =
           selectedCategory === "all" ||
+          (selectedCategory === UNCATEGORIZED_ID &&
+            isUncategorizedSpending(transaction)) ||
           transaction.category?.id === selectedCategory ||
           (transaction.splits?.some(
             (split) => split.category.id === selectedCategory,
@@ -386,10 +393,17 @@ const BudgetTransactionsPageContent = () => {
         }
       });
     });
-    return Array.from(uniqueCategories.values()).sort((a, b) =>
+    const sorted = Array.from(uniqueCategories.values()).sort((a, b) =>
       a.name.localeCompare(b.name),
     );
-  }, [transactions]);
+    // Kept while selected so the filter's select always has a matching option.
+    const offersUncategorized =
+      selectedCategory === UNCATEGORIZED_ID ||
+      transactions.some(isUncategorizedSpending);
+    return offersUncategorized
+      ? [{ id: UNCATEGORIZED_ID, name: UNCATEGORIZED_LABEL }, ...sorted]
+      : sorted;
+  }, [transactions, selectedCategory]);
 
   // Get unique cards for filter
   const availableCards = useMemo(() => {
@@ -800,7 +814,7 @@ const BudgetTransactionsPageContent = () => {
             onApply={handleApplyFilters}
             onClear={clearModalFilters}
             categories={categories.map((category) => ({
-              id: category.actualCategoryId,
+              id: category.id,
               name: category.name,
             }))}
             cards={availableCards}

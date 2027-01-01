@@ -8,7 +8,9 @@ import {
   calculateCategorySpent,
   calculateSpendingPercentage,
   calculateTotalIncome,
+  calculateUncategorizedSpentInWindow,
   flattenBudgetTransactions,
+  UNCATEGORIZED_LABEL,
 } from "@/lib/utils/spending";
 
 import { CHART_COLORS } from "@/components/recharts/theme";
@@ -32,14 +34,23 @@ export const useBudgetDetailStats = (
     [budget],
   );
 
+  const uncategorizedSpent = useMemo(
+    () =>
+      budget
+        ? roundToCents(calculateUncategorizedSpentInWindow(budget, null))
+        : 0,
+    [budget],
+  );
+
   const categorySpendingData = useMemo(() => {
     if (!budget) return [];
-    return (budget.categories ?? [])
-      .map((category) => ({
+    return [
+      ...(budget.categories ?? []).map((category) => ({
         name: category.name,
         value: roundToCents(calculateCategorySpent(category)),
-        group: category.group,
-      }))
+      })),
+      { name: UNCATEGORIZED_LABEL, value: uncategorizedSpent },
+    ]
       .filter((item) => item.value > 0)
       .sort((a, b) => b.value - a.value)
       .slice(0, 8)
@@ -47,7 +58,7 @@ export const useBudgetDetailStats = (
         ...item,
         color: CATEGORY_COLORS[index % CATEGORY_COLORS.length],
       }));
-  }, [budget]);
+  }, [budget, uncategorizedSpent]);
 
   const dailySpendingData = useMemo(() => {
     if (!budget) return [];
@@ -87,6 +98,7 @@ export const useBudgetDetailStats = (
   return {
     totalIncome,
     totalSpent,
+    uncategorizedSpent,
     totalRemaining,
     spendingPercentage,
     categorySpendingData,
