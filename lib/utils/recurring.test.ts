@@ -5,6 +5,7 @@ import {
   computeDueOccurrences,
   findBudgetForOccurrence,
   previewUpcomingOccurrences,
+  startDateRefusal,
   type BudgetWindow,
 } from "@/lib/utils/recurring";
 
@@ -164,6 +165,25 @@ describe("computeDueOccurrences", () => {
     expect(result.nextRunAt).toEqual(d("2026-05-31"));
   });
 
+  it("stops at the limit and leaves the rest due", () => {
+    const schedule = { frequency: "DAILY" as const, endAt: null };
+    const now = d("2026-01-05");
+    const first = computeDueOccurrences(
+      { ...schedule, nextRunAt: d("2026-01-01") },
+      now,
+      3,
+    );
+    expect(first.occurrences).toHaveLength(3);
+    expect(first.nextRunAt).toEqual(d("2026-01-04"));
+    const second = computeDueOccurrences(
+      { ...schedule, nextRunAt: first.nextRunAt! },
+      now,
+      3,
+    );
+    expect(second.occurrences).toEqual([d("2026-01-04"), d("2026-01-05")]);
+    expect(second.nextRunAt).toEqual(d("2026-01-06"));
+  });
+
   it("ignores an anchor day the schedule has since moved off", () => {
     const result = computeDueOccurrences(
       {
@@ -184,6 +204,15 @@ describe("computeDueOccurrences", () => {
     );
     expect(result.occurrences).toHaveLength(5);
     expect(result.nextRunAt).toEqual(d("2026-01-06"));
+  });
+});
+
+describe("startDateRefusal", () => {
+  it("allows a start up to one year back, whatever the time of day", () => {
+    const now = d("2026-06-15T18:00:00.000Z");
+    expect(startDateRefusal(d("2025-06-15"), now)).toBeNull();
+    expect(startDateRefusal(d("2027-01-01"), now)).toBeNull();
+    expect(startDateRefusal(d("2025-06-14"), now)).not.toBeNull();
   });
 });
 

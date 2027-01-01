@@ -37,6 +37,7 @@ import NewCategoryInline from "./NewCategoryInline";
 import UpgradeModal from "../UpgradeModal";
 import { formatCurrency, roundToCents } from "@/lib/utils";
 import { calculateCategoryAvailable } from "@/lib/utils/spending";
+import { startDateRefusal } from "@/lib/utils/recurring";
 import { splitsRefusal } from "@/lib/api-schemas/transactions";
 import {
   isDebitCard as isDebitCardType,
@@ -530,6 +531,13 @@ export default function TransactionForm({
     // their own budget by date at post time), but everything else about the
     // entered transaction carries over as the template.
     if (canMakeRecurring && isRecurring) {
+      const startRefusal =
+        data.occurredAt &&
+        startDateRefusal(new Date(data.occurredAt), new Date());
+      if (startRefusal) {
+        setError("occurredAt", { message: startRefusal });
+        return;
+      }
       createRecurringTransaction(
         {
           name: data.name ?? undefined,
@@ -1144,6 +1152,11 @@ export default function TransactionForm({
               {...register("occurredAt")}
               disabled={isPending}
             />
+            {errors.occurredAt && (
+              <p className="mt-1 text-sm text-red-600">
+                {errors.occurredAt.message}
+              </p>
+            )}
           </div>
 
           {/* Card Selection - when creating, a single available debit card is

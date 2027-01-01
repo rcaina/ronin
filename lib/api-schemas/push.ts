@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isKnownPushEndpoint } from "@/lib/utils/push-endpoint";
 
 /**
  * Body shape accepted by `POST /api/notifications/push` — the JSON produced
@@ -6,7 +7,7 @@ import { z } from "zod";
  * `canUsePushNotifications` (Premium only) in the route handler.
  */
 export const createPushSubscriptionSchema = z.object({
-  endpoint: z.string().url(),
+  endpoint: z.string().refine(isKnownPushEndpoint, "Unsupported push service"),
   keys: z.object({
     p256dh: z.string().min(1),
     auth: z.string().min(1),
