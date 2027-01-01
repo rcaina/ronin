@@ -1,5 +1,6 @@
 import webPush from "web-push";
 import { env } from "@/env";
+import { isKnownPushEndpoint } from "@/lib/utils/push-endpoint";
 
 /**
  * Thin wrapper around the `web-push` library for sending web push
@@ -75,7 +76,8 @@ const withDeadline = async <T>(send: Promise<T>): Promise<T> => {
 /**
  * Sends a push notification to a single subscription.
  * - `"sent"` — delivered to the push service.
- * - `"skipped"` — VAPID isn't configured; not an error, just a no-op.
+ * - `"skipped"` — VAPID isn't configured, the address isn't on a known push
+ *   service (rows saved before that was checked), or the send failed.
  * - `"stale"` — the push service reported the subscription is gone
  *   (404/410); the caller should delete the `PushSubscription` row.
  */
@@ -84,6 +86,10 @@ export async function sendPushNotification(
   payload: PushPayload,
 ): Promise<SendPushResult> {
   if (!ensureConfigured()) return "skipped";
+  if (!isKnownPushEndpoint(target.endpoint)) {
+    console.warn("Skipped a push subscription on an unknown push service");
+    return "skipped";
+  }
 
   try {
     await withDeadline(
