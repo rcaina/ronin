@@ -191,16 +191,21 @@ export default function HomePage() {
       0,
     ),
   );
-  if (uncategorized > 0) {
-    const current = categorySpendingMap.get(UNCATEGORIZED_LABEL) ?? 0;
-    categorySpendingMap.set(UNCATEGORIZED_LABEL, current + uncategorized);
-  }
+  const uncategorizedEntry = {
+    // A category may itself be named "Uncategorized".
+    name: categorySpendingMap.has(UNCATEGORIZED_LABEL)
+      ? "No category"
+      : UNCATEGORIZED_LABEL,
+    value: uncategorized,
+  };
 
-  const categorySpendingData = Array.from(categorySpendingMap.entries())
-    .map(([name, value]) => ({
+  const categorySpendingData = [
+    ...Array.from(categorySpendingMap.entries()).map(([name, value]) => ({
       name,
       value: roundToCents(value),
-    }))
+    })),
+    ...(uncategorized > 0 ? [uncategorizedEntry] : []),
+  ]
     .sort((a, b) => b.value - a.value)
     .slice(0, 8); // Top 8 categories
 

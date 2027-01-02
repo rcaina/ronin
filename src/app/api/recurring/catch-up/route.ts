@@ -28,7 +28,7 @@ export const POST = withUser({
       );
       const posted = summaries.reduce((sum, s) => sum + s.posted, 0);
       if (error) {
-        if (posted === 0) throw error;
+        if (summaries.length === 0) throw error;
         console.error(
           `Recurring catch-up: posting failed for ${user.accountId} after ${posted} posted:`,
           error,

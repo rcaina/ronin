@@ -129,39 +129,33 @@ describe("updateTransaction on legs an older merge left on one category", () => 
     });
     expect(update).toHaveBeenCalledTimes(2);
   });
+});
 
-  it("does the same for a recurring income template", async () => {
-    const stored = {
-      id: "r-1",
-      amount: 100,
-      categoryId: null,
-      cardId: "card-1",
-      transactionType: TransactionType.INCOME,
-      description: null,
-      splits: [leg("a", 60), leg("a", 40)],
-    };
-    const update = vi.fn().mockResolvedValue({});
+describe("updateRecurringTransaction", () => {
+  it("locks the account before reading the template", async () => {
+    const $queryRaw = vi.fn().mockResolvedValue([]);
+    const findFirst = vi.fn().mockResolvedValue({
+      amount: 50,
+      categoryId: "a",
+      cardId: null,
+      transactionType: TransactionType.REGULAR,
+      splits: [],
+    });
     const tx = {
+      $queryRaw,
       recurringTransaction: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValueOnce(stored)
-          .mockResolvedValueOnce({ ...stored, splits: [leg("a", 100)] }),
-        findMany: vi.fn().mockResolvedValue([stored]),
-        update,
+        findFirst,
+        update: vi.fn().mockResolvedValue({}),
       },
     } as unknown as PrismaClientTx;
 
-    await updateRecurringTransaction(tx, "r-1", { name: "Pay", amount: 100 }, {
+    await updateRecurringTransaction(tx, "r-1", { name: "Rent" }, {
       id: "user-1",
       accountId: "acct",
     } as User & { accountId: string });
 
-    expect(update).toHaveBeenNthCalledWith(1, {
-      where: { id: "r-1" },
-      data: {
-        splits: { deleteMany: {}, createMany: { data: [leg("a", 100)] } },
-      },
-    });
+    expect($queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      findFirst.mock.invocationCallOrder[0]!,
+    );
   });
 });

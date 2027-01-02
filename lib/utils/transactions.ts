@@ -1,6 +1,5 @@
 import { CardPaymentLeg, CardType, TransactionType } from "@prisma/client";
 import type { TransactionWithRelations } from "@/lib/types/transaction";
-import { roundToCents } from "@/lib/utils";
 
 export interface TransactionAmountDisplay {
   /** "+" for money coming into the card, "-" for money going out */
@@ -333,7 +332,7 @@ export const combineSplits = <
       existing
         ? {
             ...existing,
-            amount: roundToCents(existing.amount + split.amount),
+            amount: existing.amount + split.amount,
             note:
               [existing.note, split.note].filter(Boolean).join("; ") || null,
           }

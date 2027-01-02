@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { runRecurringCatchUp } from "../services/recurring";
-import { recurringTransactionsKey } from "./useRecurring";
+import { invalidateAfterCatchUp } from "./useRecurring";
 
 /**
  * Fires the idempotent recurring-transactions catch-up (`POST
@@ -28,20 +28,7 @@ export const useRecurringCatchUp = () => {
     hasRunRef.current = true;
 
     runRecurringCatchUp()
-      .then((result) => {
-        if (result.posted > 0) {
-          void queryClient.invalidateQueries({
-            queryKey: recurringTransactionsKey,
-          });
-          void queryClient.invalidateQueries({ queryKey: ["transactions"] });
-          void queryClient.invalidateQueries({ queryKey: ["allTransactions"] });
-          void queryClient.invalidateQueries({ queryKey: ["budget"] });
-          void queryClient.invalidateQueries({ queryKey: ["budgets"] });
-          void queryClient.invalidateQueries({
-            queryKey: ["budgetCategories"],
-          });
-        }
-      })
+      .then((result) => invalidateAfterCatchUp(queryClient, result))
       .catch((error: unknown) => {
         // Never surface this to the user — it's a background best-effort
         // sync, not something they initiated.

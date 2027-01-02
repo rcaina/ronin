@@ -21,7 +21,10 @@ import {
 import { useBudgetMonth } from "@/lib/utils/hooks";
 import { useCards } from "@/lib/data-hooks/cards/useCards";
 import { useBillingStatus } from "@/lib/data-hooks/billing/useBilling";
-import { useCreateRecurringTransaction } from "@/lib/data-hooks/recurring/useRecurring";
+import {
+  invalidateAfterCatchUp,
+  useCreateRecurringTransaction,
+} from "@/lib/data-hooks/recurring/useRecurring";
 import { runRecurringCatchUp } from "@/lib/data-hooks/services/recurring";
 import { useQueryClient } from "@tanstack/react-query";
 import type {
@@ -336,7 +339,7 @@ export default function TransactionForm({
           splits.map((split) => ({
             key: split.id,
             categoryId: split.categoryId,
-            amount: split.amount.toString(),
+            amount: roundToCents(split.amount).toString(),
             note: split.note ?? "",
           })),
         );
@@ -577,21 +580,7 @@ export default function TransactionForm({
             // user would have to wait for the next cron/catch-up run to see
             // anything in their transaction list.
             runRecurringCatchUp()
-              .then((result) => {
-                if (result.posted > 0) {
-                  void queryClient.invalidateQueries({
-                    queryKey: ["transactions"],
-                  });
-                  void queryClient.invalidateQueries({
-                    queryKey: ["allTransactions"],
-                  });
-                  void queryClient.invalidateQueries({ queryKey: ["budget"] });
-                  void queryClient.invalidateQueries({ queryKey: ["budgets"] });
-                  void queryClient.invalidateQueries({
-                    queryKey: ["budgetCategories"],
-                  });
-                }
-              })
+              .then((result) => invalidateAfterCatchUp(queryClient, result))
               .catch((error: unknown) => {
                 console.error("Recurring catch-up failed:", error);
               });

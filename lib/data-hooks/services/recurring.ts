@@ -43,8 +43,14 @@ export const deleteRecurringTransaction = async (id: string): Promise<void> => {
   if (!response.ok) return parseErrorResponse(response);
 };
 
-export const runRecurringCatchUp = async (): Promise<{ posted: number }> => {
+/** `summaries` has one entry per template the run looked at, posted or not. */
+interface CatchUpResult {
+  posted: number;
+  summaries: { templateId: string; posted: number }[];
+}
+
+export const runRecurringCatchUp = async (): Promise<CatchUpResult> => {
   const response = await fetch("/api/recurring/catch-up", { method: "POST" });
   if (!response.ok) return parseErrorResponse(response);
-  return response.json() as Promise<{ posted: number }>;
+  return response.json() as Promise<CatchUpResult>;
 };
