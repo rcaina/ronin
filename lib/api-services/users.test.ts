@@ -4,6 +4,8 @@ import type { PrismaClientTx } from "../prisma";
 import { createUserWithAccount } from "./auth";
 import { createUser, updateUserProfile } from "./users";
 
+// CI has no DATABASE_URL, and the real client throws on import without one.
+vi.mock("../prisma", () => ({ default: {} }));
 vi.mock("./budgets", () => ({
   ensureMainDebitCard: vi.fn(),
   newContinuousBudgetData: vi.fn(() => ({})),
