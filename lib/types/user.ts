@@ -90,8 +90,6 @@ export interface UpdateProfileResponse {
   phone: string | null;
   role: string;
   theme: string;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface ChangePasswordRequest {

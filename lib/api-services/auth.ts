@@ -3,6 +3,7 @@ import type { PrismaClientTx } from "../prisma";
 import bcrypt from "bcryptjs";
 import { isEmailAllowed } from "../utils/auth";
 import { ensureMainDebitCard, newContinuousBudgetData } from "./budgets";
+import { MEMBER_SELECT } from "./users";
 import { STARTER_CATEGORIES } from "../constants/categories";
 import type { z } from "zod";
 import type { signUpSchema } from "../api-schemas/auth";
@@ -35,6 +36,7 @@ export async function createUserWithAccount(
       password: hashedPassword,
       role: Role.ADMIN, // Default role for new users
     },
+    select: MEMBER_SELECT,
   });
 
   // Create a default account for the user
@@ -63,7 +65,7 @@ export async function createUserWithAccount(
     })),
   });
 
-  return { ...user, password: undefined };
+  return user;
 }
 
 export async function findUserByEmail(tx: PrismaClientTx, email: string) {
