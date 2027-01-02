@@ -39,6 +39,8 @@ import {
   validateSplitCategoriesBelongToBudget,
 } from "./transactions";
 import { isDebitCard } from "../utils/cards";
+import { combineSplits } from "../utils/transactions";
+import { combineRecurringSplits } from "./splits";
 import {
   incomeCategoryAsSplits,
   planTransactionUpdate,
@@ -57,7 +59,6 @@ const recurringInclude = {
 
 const postingInclude = {
   category: { select: { id: true, budgetId: true, deleted: true } },
-  card: { select: { cardType: true } },
   splits: {
     select: {
       amount: true,
@@ -210,7 +211,12 @@ export const updateRecurringTransaction = async (
   data: UpdateRecurringTransactionSchema,
   user: User & { accountId: string },
 ) => {
-  const current = await getOwnedRecurringTransaction(tx, id, user);
+  let current = await getOwnedRecurringTransaction(tx, id, user);
+  // Older category merges left several legs on one category.
+  if (combineSplits(current.splits).length < current.splits.length) {
+    await combineRecurringSplits(tx, [id]);
+    current = await getOwnedRecurringTransaction(tx, id, user);
+  }
   // "No category" drops the template's splits along with its category.
   const clearsCategory = data.categoryId?.trim() === "";
   // A template has no budget of its own, so the budget rules never apply.
@@ -344,6 +350,13 @@ export const postDueOccurrencesForTemplate = async (
     limit,
   );
   if (occurrences.length === 0) {
+    if (finalPointer === null) {
+      // Past its end date: pause it so it stops taking up batch slots.
+      await tx.recurringTransaction.update({
+        where: { id: template.id },
+        data: { paused: true },
+      });
+    }
     return { posted: 0, heldAt: null, notifications };
   }
 
@@ -378,13 +391,13 @@ export const postDueOccurrencesForTemplate = async (
     });
 
     if (!alreadyPosted) {
-      const cardId = template.cardId
-        ? (await resolveBudgetCard(tx, template.cardId, budget.id)).cardId
+      const card = template.cardId
+        ? await resolveBudgetCard(tx, template.cardId, budget.id)
         : null;
       const { categoryId, splits } = categorizeOccurrence(
         template,
         budget.id,
-        !!cardId && !!template.card && isDebitCard(template.card),
+        !!card?.cardType && isDebitCard({ cardType: card.cardType }),
       );
       await tx.transaction.create({
         data: {
@@ -393,7 +406,7 @@ export const postDueOccurrencesForTemplate = async (
           amount: template.amount,
           budgetId: budget.id,
           categoryId,
-          cardId,
+          cardId: card?.cardId ?? null,
           accountId: template.accountId,
           userId: template.userId,
           transactionType: template.transactionType,

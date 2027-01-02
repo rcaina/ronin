@@ -38,6 +38,7 @@ import UpgradeModal from "../UpgradeModal";
 import { formatCurrency, roundToCents } from "@/lib/utils";
 import { calculateCategoryAvailable } from "@/lib/utils/spending";
 import { startDateRefusal } from "@/lib/utils/recurring";
+import { combineSplits } from "@/lib/utils/transactions";
 import { splitsRefusal } from "@/lib/api-schemas/transactions";
 import {
   isDebitCard as isDebitCardType,
@@ -310,20 +311,29 @@ export default function TransactionForm({
       );
       setSelectedBudgetId(transaction.budgetId);
       // Income funding one category in full shows in the single select; a note keeps it in split mode so saving doesn't drop it.
-      const incomeCategoryId =
-        transaction.transactionType === TransactionType.INCOME &&
-        transaction.splits?.length === 1 &&
-        !transaction.splits[0]!.note &&
-        roundToCents(transaction.splits[0]!.amount) ===
-          roundToCents(Math.abs(transaction.amount))
-          ? transaction.splits[0]!.categoryId
-          : null;
-      if (incomeCategoryId) {
-        setValue("categoryId", incomeCategoryId);
-      } else if (transaction.splits && transaction.splits.length > 0) {
+      const splits = combineSplits(transaction.splits ?? []);
+      const [only] = splits;
+      const isPurchase = transaction.transactionType !== TransactionType.INCOME;
+      if (
+        only &&
+        splits.length === 1 &&
+        (isPurchase ||
+          (!only.note &&
+            roundToCents(only.amount) ===
+              roundToCents(Math.abs(transaction.amount))))
+      ) {
+        setValue("categoryId", only.categoryId);
+        setCategoryIdToSelect(only.categoryId);
+        if (only.note) {
+          setValue(
+            "description",
+            [transaction.description, only.note].filter(Boolean).join("\n"),
+          );
+        }
+      } else if (splits.length > 0) {
         setIsSplitMode(true);
         setSplitRows(
-          transaction.splits.map((split) => ({
+          splits.map((split) => ({
             key: split.id,
             categoryId: split.categoryId,
             amount: split.amount.toString(),
@@ -577,6 +587,9 @@ export default function TransactionForm({
                   });
                   void queryClient.invalidateQueries({ queryKey: ["budget"] });
                   void queryClient.invalidateQueries({ queryKey: ["budgets"] });
+                  void queryClient.invalidateQueries({
+                    queryKey: ["budgetCategories"],
+                  });
                 }
               })
               .catch((error: unknown) => {

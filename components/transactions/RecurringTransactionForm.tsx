@@ -107,6 +107,26 @@ export default function RecurringTransactionForm({
 
   const { data: activeBudgets = [] } = useActiveBudgets();
   const { data: cards = [] } = useCards();
+  // useCards leaves out general cards, which a template may already use.
+  const currentCard = template?.card;
+  const cardOptions = [
+    ...cards.map(({ id, name, cardType, user }) => ({
+      id,
+      cardType,
+      label: `${name} (${cardType}) - ${user.name}`,
+    })),
+    ...(currentCard &&
+    !currentCard.deleted &&
+    !cards.some((card) => card.id === currentCard.id)
+      ? [
+          {
+            id: currentCard.id,
+            cardType: currentCard.cardType,
+            label: `${currentCard.name} (${currentCard.cardType})`,
+          },
+        ]
+      : []),
+  ];
   const [referenceBudgetId, setReferenceBudgetId] = useState("");
   const referencePicked = useRef(false);
   const { data: budgetCategories = [] } =
@@ -225,7 +245,7 @@ export default function RecurringTransactionForm({
       });
       return;
     }
-    const card = cards.find((option) => option.id === data.cardId);
+    const card = cardOptions.find((option) => option.id === data.cardId);
     if (
       isIncome &&
       (keepsSplits || data.categoryId) &&
@@ -489,9 +509,9 @@ export default function RecurringTransactionForm({
                 disabled={isPending}
               >
                 <option value="">Select a payment method</option>
-                {cards.map((card) => (
+                {cardOptions.map((card) => (
                   <option key={card.id} value={card.id}>
-                    {card.name} ({card.cardType}) - {card.user.name}
+                    {card.label}
                   </option>
                 ))}
               </select>
