@@ -1,4 +1,5 @@
 import {
+  type Prisma,
   Role,
   SubscriptionStatus,
   type PrismaClient,
@@ -12,6 +13,24 @@ import type {
   updateProfileSchema,
 } from "../api-schemas/users";
 import { HttpError } from "../errors";
+
+export const MEMBER_SELECT = {
+  id: true,
+  name: true,
+  firstName: true,
+  lastName: true,
+  email: true,
+  role: true,
+} satisfies Prisma.UserSelect;
+
+const PROFILE_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  phone: true,
+  role: true,
+  theme: true,
+} satisfies Prisma.UserSelect;
 
 export async function createUser(
   tx: PrismaClientTx,
@@ -42,7 +61,7 @@ export async function createUser(
       password: hashedPassword,
       role: data.role as Role,
     },
-    omit: { password: true },
+    select: MEMBER_SELECT,
   });
 
   await tx.accountUser.create({
@@ -68,16 +87,7 @@ export async function getAccountUsers(
     },
     orderBy: { user: { createdAt: "asc" } },
     include: {
-      user: {
-        select: {
-          id: true,
-          name: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-          role: true,
-        },
-      },
+      user: { select: MEMBER_SELECT },
     },
   });
 
@@ -271,6 +281,7 @@ export async function updateUserProfile(
   const updatedUser = await tx.user.update({
     where: { id: user.id },
     data: updateData,
+    select: PROFILE_SELECT,
   });
 
   return updatedUser;
