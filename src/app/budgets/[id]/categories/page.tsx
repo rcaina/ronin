@@ -7,6 +7,7 @@ import BudgetCategoriesViewToggle, {
   type BudgetCategoriesViewType,
 } from "@/components/budgets/BudgetCategoriesViewToggle";
 import BudgetCategoriesListView from "@/components/budgets/BudgetCategoriesListView";
+import UncategorizedLine from "@/components/budgets/UncategorizedLine";
 import HiddenCategoriesList from "@/components/budgets/HiddenCategoriesList";
 import BudgetCategoriesSearch from "@/components/budgets/BudgetCategoriesSearch";
 import BudgetCategoryFiltersModal, {
@@ -37,6 +38,7 @@ import {
   calculateCategoryAvailable,
   calculateCategoryPlanned,
   calculateCategorySpent,
+  calculateUncategorizedSpentInWindow,
   getCategoryStatus,
 } from "@/lib/utils/spending";
 import { calculateReadyToAssign } from "@/lib/utils/budget-month";
@@ -230,6 +232,10 @@ const BudgetCategoriesPage = () => {
     totalIncome,
     budget?.categories ?? [],
   );
+
+  const uncategorizedSpent = budget
+    ? roundToCents(calculateUncategorizedSpentInWindow(budget, null))
+    : 0;
 
   // Calculate category statistics
   const categoryProgress = (budget?.categories ?? []).map((cat) => {
@@ -1031,6 +1037,14 @@ const BudgetCategoriesPage = () => {
                 />
               )}
             </div>
+            {uncategorizedSpent !== 0 && (
+              <UncategorizedLine
+                budgetId={budgetId}
+                month={isContinuous ? month : undefined}
+                amount={uncategorizedSpent}
+                className="card-interactive mt-4 px-4 py-3 text-sm lg:flex-shrink-0"
+              />
+            )}
             {isContinuous && (
               <HiddenCategoriesList
                 budgetId={budgetId}

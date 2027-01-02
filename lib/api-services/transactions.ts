@@ -6,7 +6,6 @@ import {
   TransactionType,
 } from "@prisma/client";
 import {
-  normalizeSplits,
   splitsRefusal,
   type CreateTransactionSchema,
   type UpdateTransactionSchema,
@@ -18,9 +17,15 @@ import {
 import type { PrismaClientTx } from "../prisma";
 import { HttpError } from "../errors";
 import { lockAccountCards } from "./cards";
+import { combineTransactionSplits } from "./splits";
 import { toIsoDateString } from "../utils/csv";
-import { receivesCardPayment } from "../utils/transactions";
+import { combineSplits, receivesCardPayment } from "../utils/transactions";
 import { isDebitCard } from "../utils/cards";
+import {
+  INCOME_NEEDS_DEBIT_CARD,
+  incomeCategoryAsSplits,
+  planTransactionUpdate,
+} from "../utils/transaction-update";
 import {
   duplicateKey,
   normalizeName,
@@ -65,7 +70,7 @@ const transactionInclude = {
 } as const;
 
 // Every split categoryId must belong to the transaction's own budget.
-async function validateSplitCategoriesBelongToBudget(
+export async function validateSplitCategoriesBelongToBudget(
   tx: PrismaClientTx,
   budgetId: string,
   splits: TransactionSplitInput[],
@@ -225,7 +230,7 @@ export const getImportContext = async (
     }),
     tx.card.findMany({
       where: { budgetId, deleted: null },
-      select: { id: true, name: true },
+      select: { id: true, name: true, cardType: true },
     }),
     tx.transaction.findMany({
       where: { accountId, deleted: null },
@@ -245,7 +250,7 @@ export const getImportContext = async (
     if (!categoriesByName.has(key)) categoriesByName.set(key, c);
   }
 
-  const cardsByName = new Map<string, NamedRef>();
+  const cardsByName: ImportRowContext["cardsByName"] = new Map();
   for (const c of cards) {
     const key = normalizeName(c.name);
     if (!cardsByName.has(key)) cardsByName.set(key, c);
@@ -307,11 +312,12 @@ export const assertOwnedCategory = async (
       deleted: null,
       budget: { accountId, deleted: null, ...(budgetId && { id: budgetId }) },
     },
-    select: { id: true },
+    select: { id: true, budgetId: true },
   });
   if (!category) {
     throw new HttpError("Category not found", 404);
   }
+  return category;
 };
 
 /** 404 unless the card is in one of the account's budgets or is a general card of an account member; with `budgetId`, only a card of that budget. */
@@ -346,9 +352,9 @@ export const assertOwnedCard = async (
 };
 
 // Ready to Assign only counts income on a debit card, so only that income may fund categories.
-const assertIncomeCanFund = (card: { cardType: CardType } | null) => {
+export const assertIncomeCanFund = (card: { cardType: CardType } | null) => {
   if (!card || !isDebitCard(card)) {
-    throw new HttpError("Only income on a debit card can fund a category", 400);
+    throw new HttpError(INCOME_NEEDS_DEBIT_CARD, 400);
   }
 };
 
@@ -407,15 +413,20 @@ const insertTransaction = async (
 ) => {
   // Held to commit so a card merge can't fold the card away between the check and the insert.
   await lockAccountCards(tx, user.accountId);
-  const hasSplits = !!data.splits && data.splits.length > 0;
+  const funding = incomeCategoryAsSplits(
+    data.transactionType,
+    data.categoryId,
+    data.amount,
+    data.splits,
+  );
+  if ("refusal" in funding) throw new HttpError(funding.refusal, 400);
+  const splits = funding.splits;
+  const hasSplits = !!splits && splits.length > 0;
 
   if (hasSplits) {
-    // data.splits is guaranteed defined by hasSplits, but narrow for TS.
-    await validateSplitCategoriesBelongToBudget(
-      tx,
-      data.budgetId,
-      data.splits!,
-    );
+    const refused = splitsRefusal(data.transactionType, splits, data.amount);
+    if (refused) throw new HttpError(refused.message, 400);
+    await validateSplitCategoriesBelongToBudget(tx, data.budgetId, splits);
   } else if (nonEmpty(data.categoryId)) {
     await assertOwnedCategory(
       tx,
@@ -451,7 +462,7 @@ const insertTransaction = async (
       ...(hasSplits && {
         splits: {
           createMany: {
-            data: data.splits!.map((split) => ({
+            data: splits.map((split) => ({
               categoryId: split.categoryId,
               amount: split.amount,
               note: split.note,
@@ -492,17 +503,24 @@ export async function updateTransaction(
 ) {
   // Before the read: an unchanged cardId is written back without a check, so a fold in between would be undone.
   await lockAccountCards(tx, user.accountId);
-  const current = await tx.transaction.findFirst({
-    where: { id, accountId: user.accountId, deleted: null },
-    select: {
-      amount: true,
-      budgetId: true,
-      categoryId: true,
-      cardId: true,
-      transactionType: true,
-      splits: { select: { amount: true } },
-    },
-  });
+  const readCurrent = () =>
+    tx.transaction.findFirst({
+      where: { id, accountId: user.accountId, deleted: null },
+      select: {
+        amount: true,
+        budgetId: true,
+        categoryId: true,
+        cardId: true,
+        transactionType: true,
+        splits: { select: { amount: true, categoryId: true } },
+      },
+    });
+  let current = await readCurrent();
+  // Older category merges left several legs on one category.
+  if (current && combineSplits(current.splits).length < current.splits.length) {
+    await combineTransactionSplits(tx, [id]);
+    current = await readCurrent();
+  }
   if (!current) {
     throw new HttpError(
       "Transaction does not exist or is not in user's account",
@@ -510,97 +528,37 @@ export async function updateTransaction(
     );
   }
 
-  // Both legs must change together, which only the card-payment route does.
-  if (
-    current.transactionType === TransactionType.CARD_PAYMENT ||
-    data.transactionType === TransactionType.CARD_PAYMENT
-  ) {
-    throw new HttpError(
-      "Card payments are recorded and edited from the card payment form",
-      400,
-    );
-  }
+  const plan = planTransactionUpdate(current, data);
+  if ("refusal" in plan) throw new HttpError(plan.refusal, 400);
+  const {
+    newSplits,
+    clearsSplits,
+    finalBudgetId,
+    movesBudget,
+    finalCardId,
+    categoryToCheck,
+  } = plan;
 
-  const hasSplits = !!data.splits && data.splits.length > 0;
-  // `splits: []` clears an income's category tags.
-  const clearsSplits =
-    !hasSplits && (data.splits !== undefined || nonEmpty(data.categoryId));
-
-  const finalBudgetId = data.budgetId ?? current.budgetId;
-  const movesBudget = finalBudgetId !== current.budgetId;
   if (movesBudget) {
     await assertWritableBudget(tx, user.accountId, finalBudgetId);
-    if (current.splits.length > 0 && !hasSplits && !clearsSplits) {
-      throw new HttpError(
-        "Moving a split transaction to another budget requires new splits or a category",
-        400,
-      );
-    }
   }
-
-  // A category must sit in the transaction's final budget whenever it is set or the budget changes.
-  const finalCategoryId = data.categoryId ?? current.categoryId;
-  if (
-    !hasSplits &&
-    nonEmpty(finalCategoryId) &&
-    (movesBudget || finalCategoryId !== current.categoryId)
-  ) {
+  if (categoryToCheck) {
     await assertOwnedCategory(
       tx,
       user.accountId,
-      finalCategoryId,
+      categoryToCheck,
       finalBudgetId,
     );
   }
-  const finalCardId = data.cardId ?? current.cardId;
   const checkedCard =
     nonEmpty(finalCardId) && (movesBudget || finalCardId !== current.cardId)
       ? await assertOwnedCard(tx, user.accountId, finalCardId, finalBudgetId)
       : undefined;
-
-  const finalTransactionType = data.transactionType ?? current.transactionType;
-  const finalAmount = data.amount ?? current.amount;
-  const splits =
-    data.splits && normalizeSplits(finalTransactionType, data.splits);
-  if (splits !== undefined) {
-    const refusal = splitsRefusal(finalTransactionType, splits, finalAmount);
-    if (refusal) throw new HttpError(refusal.message, 400);
-    if (hasSplits) {
-      await validateSplitCategoriesBelongToBudget(tx, finalBudgetId, splits);
-    }
-  } else if (
-    !clearsSplits &&
-    (data.amount !== undefined || data.transactionType !== undefined)
-  ) {
-    // The payload keeps the stored splits but changes a field they depend on.
-    if (current.splits.length > 0) {
-      // Income splits fund categories and purchase splits spend from them, so
-      // the same rows can't silently switch meaning.
-      if (
-        (finalTransactionType === TransactionType.INCOME) !==
-        (current.transactionType === TransactionType.INCOME)
-      ) {
-        throw new HttpError(
-          "Changing between income and spending needs new splits or a category",
-          400,
-        );
-      }
-      const refusal = splitsRefusal(
-        finalTransactionType,
-        current.splits,
-        finalAmount,
-      );
-      if (refusal) throw new HttpError(refusal.message, 400);
-    }
+  if (newSplits) {
+    await validateSplitCategoriesBelongToBudget(tx, finalBudgetId, newSplits);
   }
 
-  const fundsAfterUpdate =
-    finalTransactionType === TransactionType.INCOME &&
-    (hasSplits ||
-      (data.splits === undefined &&
-        !clearsSplits &&
-        current.splits.length > 0));
-  if (fundsAfterUpdate) {
+  if (plan.fundsAfterUpdate) {
     assertIncomeCanFund(
       checkedCard ??
         (nonEmpty(finalCardId)
@@ -625,7 +583,7 @@ export async function updateTransaction(
       description: data.description,
       amount: data.amount,
       budgetId: data.budgetId,
-      categoryId: hasSplits
+      categoryId: newSplits
         ? null
         : data.categoryId === undefined
           ? undefined
@@ -641,12 +599,12 @@ export async function updateTransaction(
       createdAt: data.createdAt ? new Date(data.createdAt) : undefined,
       occurredAt: data.occurredAt ? new Date(data.occurredAt) : undefined,
       transactionType: data.transactionType,
-      ...(hasSplits
+      ...(newSplits
         ? {
             splits: {
               deleteMany: {},
               createMany: {
-                data: splits!.map((split) => ({
+                data: newSplits.map((split) => ({
                   categoryId: split.categoryId,
                   amount: split.amount,
                   note: split.note,

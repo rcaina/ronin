@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { TransactionWithRelations } from "@/lib/types/transaction";
 import {
   ALL_TRANSACTION_TYPES,
+  combineSplits,
   getCardTransactionDisplay,
   idsToDelete,
   isEveryTransactionType,
@@ -184,5 +185,22 @@ describe("idsToDelete", () => {
       { id: "b", transactionType: REGULAR, linkedTransactionId: "a" },
     ];
     expect(idsToDelete(["b", "a"], retyped)).toEqual(["b", "a"]);
+  });
+});
+
+describe("combineSplits", () => {
+  it("adds up fractional cents without rounding them", () => {
+    const legs = Array.from({ length: 4 }, () => ({
+      categoryId: "a",
+      amount: 0.006,
+    }));
+
+    const combined = combineSplits([
+      ...legs,
+      { categoryId: "b", amount: 0.976 },
+    ]);
+
+    expect(combined).toHaveLength(2);
+    expect(combined[0]!.amount).toBeCloseTo(0.024, 10);
   });
 });

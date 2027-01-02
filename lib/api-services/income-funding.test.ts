@@ -104,4 +104,23 @@ describe("income funding", () => {
     ).rejects.toThrow("Only income on a debit card can fund a category");
     expect(update).not.toHaveBeenCalled();
   });
+
+  it("refuses a category whose rounded funding exceeds the income", async () => {
+    const { tx, create } = fakeTx(CardType.DEBIT);
+
+    await expect(
+      createTransaction(
+        tx,
+        createTransactionSchema.parse({
+          amount: 0.015,
+          budgetId: "budget-1",
+          cardId: "card-1",
+          categoryId: "cat-1",
+          transactionType: TransactionType.INCOME,
+        }),
+        user,
+      ),
+    ).rejects.toThrow("can't add up to more than the income");
+    expect(create).not.toHaveBeenCalled();
+  });
 });

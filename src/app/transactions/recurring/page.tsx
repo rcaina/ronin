@@ -29,6 +29,12 @@ import {
 } from "@/lib/data-hooks/recurring/useRecurring";
 import type { RecurringTransactionWithRelations } from "@/lib/types/recurring";
 import { formatCurrency, getCategoryBadgeColor } from "@/lib/utils";
+import {
+  getIncomeFundsLabel,
+  getSplitBadgeLabel,
+  SPLIT_BADGE_CLASSES,
+} from "@/lib/utils/transactions";
+import { TransactionType } from "@prisma/client";
 import { UpgradeRequiredError } from "@/lib/data-hooks/services/http";
 
 const RECURRING_UPGRADE_REASON =
@@ -195,12 +201,19 @@ export default function RecurringTransactionsPage() {
                           </span>
                           <span
                             className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                              template.category
-                                ? getCategoryBadgeColor(template.category.group)
-                                : getCategoryBadgeColor()
+                              template.splits.length > 0
+                                ? SPLIT_BADGE_CLASSES
+                                : getCategoryBadgeColor(
+                                    template.category?.group,
+                                  )
                             }`}
                           >
-                            {template.category?.name ?? "No category"}
+                            {template.splits.length === 0
+                              ? (template.category?.name ?? "No category")
+                              : template.transactionType ===
+                                  TransactionType.INCOME
+                                ? getIncomeFundsLabel(template.splits)
+                                : getSplitBadgeLabel(template.splits.length)}
                           </span>
                           <span className="inline-flex items-center rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-gray-600">
                             {FREQUENCY_LABELS[template.frequency]}

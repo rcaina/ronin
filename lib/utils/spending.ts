@@ -13,7 +13,13 @@ export interface SpendingTransaction {
   cardId?: string | null;
   createdAt?: string | Date;
   occurredAt?: string | Date | null;
+  categoryId?: string | null;
+  splits?: unknown[] | null;
 }
+
+/** Name and filter id for spending that has no category. */
+export const UNCATEGORIZED_LABEL = "Uncategorized";
+export const UNCATEGORIZED_ID = "uncategorized";
 
 /**
  * A single category's share of a split parent transaction (see
@@ -47,6 +53,8 @@ export interface IncomeBudget {
 
 export interface SpendingBudget {
   categories?: SpendingCategory[] | null;
+  /** The budget's own rows; only its uncategorized purchases and returns are spending. */
+  transactions?: SpendingTransaction[] | null;
 }
 
 /**
@@ -147,14 +155,35 @@ export const calculateCategorySpentInWindow = (
   return plainSpending + splitSpending;
 };
 
-/** Total spending across all categories of a budget, limited to a window. */
+/** A purchase or return that isn't in any category, directly or through splits. */
+export const isUncategorizedSpending = (
+  transaction: SpendingTransaction,
+): boolean =>
+  !transaction.categoryId &&
+  !transaction.splits?.length &&
+  (transaction.transactionType === TransactionType.REGULAR ||
+    transaction.transactionType === TransactionType.RETURN);
+
+/** A budget's spending that isn't in any category, limited to a window. */
+export const calculateUncategorizedSpentInWindow = (
+  budget: Pick<SpendingBudget, "transactions">,
+  window: DateWindow | null,
+): number =>
+  calculateCategorySpentInWindow(
+    {
+      transactions: (budget.transactions ?? []).filter(isUncategorizedSpending),
+    },
+    window,
+  );
+
+/** Total spending of a budget, categorized or not, limited to a window. */
 export const calculateBudgetSpentInWindow = (
   budget: SpendingBudget,
   window: DateWindow | null,
 ): number =>
   (budget.categories ?? []).reduce(
     (sum, category) => sum + calculateCategorySpentInWindow(category, window),
-    0,
+    calculateUncategorizedSpentInWindow(budget, window),
   );
 
 /**
@@ -232,7 +261,7 @@ export const calculateCategoryAvailable = (
 export const calculateCategorySpent = (category: SpendingCategory): number =>
   calculateCategorySpentInWindow(category, null);
 
-/** Total spending across all categories of a budget (all time). */
+/** Total spending of a budget, categorized or not (all time). */
 export const calculateBudgetSpent = (budget: SpendingBudget): number =>
   calculateBudgetSpentInWindow(budget, null);
 
@@ -262,8 +291,8 @@ export const getCategoryStatus = (
 };
 
 /**
- * Flatten every category transaction across one or more budgets, including
- * each split parent transaction exactly once. Split parents carry
+ * Flatten every spending transaction across one or more budgets, including
+ * uncategorized ones and each split parent transaction exactly once. Split parents carry
  * `categoryId = null` so they never appear in a category's own
  * `transactions` list — they're only reachable via
  * `category.transactionSplits[].transaction`, and since a single parent can
@@ -296,6 +325,9 @@ export const flattenBudgetTransactions = (
         }
         addTransaction(split.transaction);
       }
+    }
+    for (const transaction of budget.transactions ?? []) {
+      if (isUncategorizedSpending(transaction)) addTransaction(transaction);
     }
   }
 

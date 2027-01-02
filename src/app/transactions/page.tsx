@@ -12,8 +12,10 @@ import {
 import {
   getTransactionDate,
   getTransactionSpending,
+  isUncategorizedSpending,
   isWithinWindow,
   sumTransactionSpending,
+  UNCATEGORIZED_LABEL,
 } from "@/lib/utils/spending";
 import { getMonthWindow, toMonthKey } from "@/lib/utils/budget-month";
 import Pagination from "@/components/Pagination";
@@ -1012,7 +1014,9 @@ const TransactionsPageContent = () => {
                                             transaction.splits?.length ?? 0,
                                           )
                                       : (transaction.category?.name ??
-                                        "No category")}
+                                        (isUncategorizedSpending(transaction)
+                                          ? UNCATEGORIZED_LABEL
+                                          : "No category"))}
                                 </span>
                                 {transaction.recurringTransactionId && (
                                   <span

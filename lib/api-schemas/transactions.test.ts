@@ -137,6 +137,41 @@ describe("createTransactionSchema splits", () => {
     expect(result.success).toBe(false);
   });
 
+  it("rejects a purchase split into the same category twice", () => {
+    const result = createTransactionSchema.safeParse({
+      ...baseCreate,
+      splits: [
+        { categoryId: "cat-1", amount: 10 },
+        { categoryId: "cat-1", amount: 20 },
+      ],
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.message).toBe(
+        "Each category can only appear once",
+      );
+    }
+  });
+
+  it("rejects income tagged to the same category twice", () => {
+    const result = createTransactionSchema.safeParse({
+      ...baseCreate,
+      transactionType: TransactionType.INCOME,
+      splits: [
+        { categoryId: "cat-1", amount: 5 },
+        { categoryId: "cat-1", amount: 5 },
+      ],
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.message).toBe(
+        "Each category can only appear once",
+      );
+    }
+  });
+
   it("rejects splits on a card payment", () => {
     const result = createTransactionSchema.safeParse({
       ...baseCreate,

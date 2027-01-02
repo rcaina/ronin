@@ -2,7 +2,10 @@ import { type NextRequest, NextResponse } from "next/server";
 import { env } from "@/env";
 import prisma from "@/lib/prisma";
 import { postDueRecurringTransactionsForAccount } from "@/lib/api-services/recurring";
-import { evaluateBudgetNotificationsForAccount } from "@/lib/api-services/notifications";
+import {
+  evaluateBudgetNotificationsForAccount,
+  pushNotifications,
+} from "@/lib/api-services/notifications";
 
 /**
  * Daily cron entry point (see vercel.json) that, per account: posts every due
@@ -23,9 +26,9 @@ import { evaluateBudgetNotificationsForAccount } from "@/lib/api-services/notifi
  * the CRON_SECRET env var is set (see src/env.js), so this route just
  * verifies that header matches.
  *
- * Each account is processed in its own `prisma.$transaction` (rather than one
- * transaction spanning every account) so a large account list can't hold one
- * long-lived lock, and one account's failure doesn't roll back another's.
+ * Posting and alerts run per account in their own transactions, and a failure
+ * in either is logged and skipped so it can't stop the accounts after it. The
+ * response is a 500 when anything failed, so the run shows up as failed.
  */
 export async function GET(req: NextRequest) {
   if (!env.CRON_SECRET) {
@@ -65,22 +68,34 @@ export async function GET(req: NextRequest) {
   ]);
 
   const results = [];
-  for (const accountId of accountIds) {
-    const { summaries, notifications } = await prisma.$transaction(
-      async (tx) => {
-        const summaries = await postDueRecurringTransactionsForAccount(
-          tx,
-          accountId,
-          now,
-        );
-        const notifications = await evaluateBudgetNotificationsForAccount(
-          tx,
-          accountId,
-          now,
-        );
-        return { summaries, notifications };
-      },
+  const failures: { accountId: string; step: string }[] = [];
+  const fail = (accountId: string, step: string, error: unknown) => {
+    console.error(`Recurring cron: ${step} failed for ${accountId}:`, error);
+    failures.push({ accountId, step });
+  };
+
+  // Shuffled, so a run that gets cut off doesn't always skip the same accounts.
+  const shuffled = [...accountIds]
+    .map((accountId) => ({ accountId, order: Math.random() }))
+    .sort((a, b) => a.order - b.order);
+
+  for (const { accountId } of shuffled) {
+    const { summaries, error } = await postDueRecurringTransactionsForAccount(
+      prisma,
+      accountId,
+      now,
     );
+    if (error) fail(accountId, "posting", error);
+
+    const notifications = await prisma
+      .$transaction((tx) =>
+        evaluateBudgetNotificationsForAccount(tx, accountId, now),
+      )
+      .catch((error: unknown) => {
+        fail(accountId, "alerts", error);
+        return [];
+      });
+    await pushNotifications(prisma, accountId, notifications);
     results.push({
       accountId,
       posted: summaries.reduce((sum, s) => sum + s.posted, 0),
@@ -97,8 +112,9 @@ export async function GET(req: NextRequest) {
         (sum, r) => sum + r.notificationsCreated,
         0,
       ),
+      failures,
       results,
     },
-    { status: 200 },
+    { status: failures.length > 0 ? 500 : 200 },
   );
 }

@@ -22,6 +22,7 @@ import {
   ensureMainDebitCard,
   newContinuousBudgetData,
 } from "@/lib/api-services/budgets";
+import { repointSplits } from "@/lib/api-services/splits";
 import { getMonthWindow, toMonthKey } from "@/lib/utils/budget-month";
 import { planContinuousMerge } from "@/lib/utils/continuous-merge";
 
@@ -107,6 +108,9 @@ async function mergeAccount(
     sources,
   );
 
+  const sourceCategories = {
+    categoryId: { in: sources.flatMap((b) => b.categories.map((c) => c.id)) },
+  };
   const summary: AccountSummary = {
     createdContinuousBudget,
     budgetsMerged: sources.length,
@@ -124,11 +128,8 @@ async function mergeAccount(
     recurringMoved: await tx.recurringTransaction.count({
       where: {
         OR: [
-          {
-            categoryId: {
-              in: sources.flatMap((b) => b.categories.map((c) => c.id)),
-            },
-          },
+          sourceCategories,
+          { splits: { some: sourceCategories } },
           { cardId: { in: sources.flatMap((b) => b.cards.map((c) => c.id)) } },
         ],
       },
@@ -157,16 +158,15 @@ async function mergeAccount(
     const fromSources = { categoryId: { in: group.sourceIds } };
     const toTarget = { categoryId: targetId };
     await tx.transaction.updateMany({ where: fromSources, data: toTarget });
-    summary.splitLegsMoved += (
-      await tx.transactionSplit.updateMany({
-        where: fromSources,
-        data: toTarget,
-      })
-    ).count;
     await tx.recurringTransaction.updateMany({
       where: fromSources,
       data: toTarget,
     });
+    summary.splitLegsMoved += await repointSplits(
+      tx,
+      group.sourceIds,
+      targetId,
+    );
 
     const rows = [...group.months].map(([month, assigned]) => ({
       categoryId: targetId,

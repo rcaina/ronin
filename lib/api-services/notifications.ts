@@ -6,6 +6,7 @@ import {
   calculateCategorySpent,
 } from "../utils/spending";
 import {
+  computeCarry,
   effectivePlanned,
   getMonthWindow,
   projectCategoryToMonth,
@@ -193,27 +194,22 @@ const sendPushForTargets = async (
 };
 
 /**
- * Persists `targets` (deduped) and, for premium accounts, mirrors the newly
- * created ones as web push. In-app creation is never gated by entitlements —
- * only the push mirroring step checks `isPremium`, matching
- * `canUsePushNotifications` (push subscriptions can only exist for premium
- * accounts in the first place, but this is a defense-in-depth check against
- * a since-downgraded account with stale subscriptions).
+ * Mirrors notifications that are already saved as web push, for premium
+ * accounts only. Call it after the transaction commits: a slow push service
+ * must not hold one open. Best-effort, so it never throws.
  */
-const createAndPushNotifications = async (
-  tx: NotificationPrisma,
+export const pushNotifications = async (
+  db: NotificationPrisma,
   accountId: string,
   targets: readonly NotificationTarget[],
-): Promise<NotificationTarget[]> => {
-  const created = await createDedupedNotifications(tx, targets);
-  if (created.length === 0) return created;
-
-  const account = await getAccountEntitlements(tx, accountId);
-  if (isPremium(account)) {
-    await sendPushForTargets(tx, created);
+): Promise<void> => {
+  if (targets.length === 0) return;
+  try {
+    const account = await getAccountEntitlements(db, accountId);
+    if (isPremium(account)) await sendPushForTargets(db, targets);
+  } catch (error) {
+    console.error(`Push notifications failed for account ${accountId}:`, error);
   }
-
-  return created;
 };
 
 // ---------------------------------------------------------------------------
@@ -252,7 +248,7 @@ const getNotifiableMembers = async (
  * plan and spend for the continuous budget) and (b) "budget period ends
  * within 3 days" (event budgets only) for every ACTIVE budget on the account,
  * fans matching candidates out to every member with that trigger enabled,
- * and persists (deduped) + pushes (premium) the result.
+ * and persists (deduped) the result. The caller pushes it once committed.
  *
  * No-ops entirely (before touching any budget data) when the account has the
  * `notifications` feature toggle off — that's the master switch a household
@@ -293,6 +289,8 @@ export const evaluateBudgetNotificationsForAccount = async (
           name: true,
           allocatedAmount: true,
           hiddenFrom: true,
+          rollover: true,
+          createdAt: true,
           months: {
             where: { month: { lte: monthWindow.start } },
             select: { month: true, assigned: true, hidden: true },
@@ -344,11 +342,14 @@ export const evaluateBudgetNotificationsForAccount = async (
     const isContinuous = budget.kind === "CONTINUOUS";
     for (const stored of budget.categories) {
       const category = isContinuous
-        ? projectCategoryToMonth(
-            stored,
-            monthWindow,
-            effectivePlanned(stored, month),
-          )
+        ? {
+            ...projectCategoryToMonth(
+              stored,
+              monthWindow,
+              effectivePlanned(stored, month),
+            ),
+            carry: computeCarry(stored, month),
+          }
         : stored;
       const thresholdCandidate = evaluateCategoryThreshold({
         categoryId: category.id,
@@ -378,7 +379,7 @@ export const evaluateBudgetNotificationsForAccount = async (
     }
   }
 
-  return createAndPushNotifications(tx, accountId, targets);
+  return createDedupedNotifications(tx, targets);
 };
 
 // ---------------------------------------------------------------------------
@@ -394,7 +395,7 @@ export const notifyRecurringPosted = async (
   accountId: string,
   userId: string,
   candidate: NotificationCandidate,
-): Promise<void> => {
+): Promise<NotificationTarget[]> => {
   const account = await tx.account.findUnique({
     where: { id: accountId },
     select: { featureSettings: true },
@@ -403,19 +404,19 @@ export const notifyRecurringPosted = async (
     !account ||
     !parseFeatureSettings(account.featureSettings).notifications
   ) {
-    return;
+    return [];
   }
 
   const userSettings = await tx.accountUser.findFirst({
     where: { accountId, userId },
     select: { user: { select: { notificationSettings: true } } },
   });
-  if (!userSettings) return;
+  if (!userSettings) return [];
 
   const settings = parseNotificationSettings(
     userSettings.user.notificationSettings,
   );
-  if (!settings.recurringPosted) return;
+  if (!settings.recurringPosted) return [];
 
-  await createAndPushNotifications(tx, accountId, [{ userId, candidate }]);
+  return createDedupedNotifications(tx, [{ userId, candidate }]);
 };

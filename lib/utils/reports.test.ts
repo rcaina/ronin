@@ -166,6 +166,29 @@ describe("calculateCategoryBreakdown", () => {
     ]);
   });
 
+  it("adds one uncategorized line across budgets", () => {
+    const b1 = budget({
+      id: "b1",
+      transactions: [tx(TransactionType.REGULAR, 25)],
+    });
+    const b2 = budget({
+      id: "b2",
+      transactions: [
+        tx(TransactionType.REGULAR, 10),
+        tx(TransactionType.INCOME, 500),
+      ],
+    });
+
+    expect(calculateCategoryBreakdown([b1, b2], null)).toEqual([
+      {
+        categoryId: "uncategorized",
+        name: "Uncategorized",
+        group: null,
+        amount: 35,
+      },
+    ]);
+  });
+
   it("omits categories with zero or net-negative (fully refunded) spend", () => {
     const b = budget({
       categories: [
@@ -195,6 +218,9 @@ describe("calculateGroupSplitOverTime", () => {
           tx(TransactionType.REGULAR, 10, { occurredAt: "2026-06-01" }),
         ]),
       ],
+      transactions: [
+        tx(TransactionType.REGULAR, 5, { occurredAt: "2026-06-01" }),
+      ],
     });
 
     const points = calculateGroupSplitOverTime(
@@ -208,6 +234,7 @@ describe("calculateGroupSplitOverTime", () => {
       NEEDS: 100,
       WANTS: 25,
       INVESTMENT: 10,
+      UNCATEGORIZED: 5,
     });
   });
 });

@@ -1,5 +1,6 @@
 import webPush from "web-push";
 import { env } from "@/env";
+import { isKnownPushEndpoint } from "@/lib/utils/push-endpoint";
 
 /**
  * Thin wrapper around the `web-push` library for sending web push
@@ -54,10 +55,29 @@ export interface PushPayload {
 
 export type SendPushResult = "sent" | "skipped" | "stale";
 
+const PUSH_DEADLINE_MS = 5_000;
+
+// web-push's own timeout only fires on a silent socket, so a server that trickles bytes could hold a send open.
+const withDeadline = async <T>(send: Promise<T>): Promise<T> => {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("Push send timed out")),
+      PUSH_DEADLINE_MS,
+    );
+  });
+  try {
+    return await Promise.race([send, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 /**
  * Sends a push notification to a single subscription.
  * - `"sent"` — delivered to the push service.
- * - `"skipped"` — VAPID isn't configured; not an error, just a no-op.
+ * - `"skipped"` — VAPID isn't configured, the address isn't on a known push
+ *   service (rows saved before that was checked), or the send failed.
  * - `"stale"` — the push service reported the subscription is gone
  *   (404/410); the caller should delete the `PushSubscription` row.
  */
@@ -66,11 +86,18 @@ export async function sendPushNotification(
   payload: PushPayload,
 ): Promise<SendPushResult> {
   if (!ensureConfigured()) return "skipped";
+  if (!isKnownPushEndpoint(target.endpoint)) {
+    console.warn("Skipped a push subscription on an unknown push service");
+    return "skipped";
+  }
 
   try {
-    await webPush.sendNotification(
-      { endpoint: target.endpoint, keys: target.keys },
-      JSON.stringify(payload),
+    await withDeadline(
+      webPush.sendNotification(
+        { endpoint: target.endpoint, keys: target.keys },
+        JSON.stringify(payload),
+        { timeout: PUSH_DEADLINE_MS },
+      ),
     );
     return "sent";
   } catch (error) {

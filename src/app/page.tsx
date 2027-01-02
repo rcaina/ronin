@@ -70,8 +70,11 @@ import {
   calculateSpendingPercentage,
   calculateTotalIncome,
   calculateTotalIncomeInWindow,
+  calculateUncategorizedSpentInWindow,
   getTransactionDate,
+  isUncategorizedSpending,
   type DateWindow,
+  UNCATEGORIZED_LABEL,
 } from "@/lib/utils/spending";
 
 type Timeframe = "1m" | "3m" | "6m" | "1y" | "all";
@@ -181,12 +184,28 @@ export default function HomePage() {
       }
     });
   });
+  const uncategorized = roundToCents(
+    activeBudgets.reduce(
+      (sum, budget) =>
+        sum + calculateUncategorizedSpentInWindow(budget, dateWindow),
+      0,
+    ),
+  );
+  const uncategorizedEntry = {
+    // A category may itself be named "Uncategorized".
+    name: categorySpendingMap.has(UNCATEGORIZED_LABEL)
+      ? "No category"
+      : UNCATEGORIZED_LABEL,
+    value: uncategorized,
+  };
 
-  const categorySpendingData = Array.from(categorySpendingMap.entries())
-    .map(([name, value]) => ({
+  const categorySpendingData = [
+    ...Array.from(categorySpendingMap.entries()).map(([name, value]) => ({
       name,
       value: roundToCents(value),
-    }))
+    })),
+    ...(uncategorized > 0 ? [uncategorizedEntry] : []),
+  ]
     .sort((a, b) => b.value - a.value)
     .slice(0, 8); // Top 8 categories
 
@@ -680,7 +699,9 @@ export default function HomePage() {
                                   ) : (
                                     <span>
                                       {transaction.category?.name ??
-                                        "No category"}
+                                        (isUncategorizedSpending(transaction)
+                                          ? UNCATEGORIZED_LABEL
+                                          : "No category")}
                                     </span>
                                   )}
                                   <span

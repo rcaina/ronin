@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   addPeriod,
+  categorizeOccurrence,
   computeDueOccurrences,
   findBudgetForOccurrence,
   previewUpcomingOccurrences,
+  startDateRefusal,
   type BudgetWindow,
 } from "@/lib/utils/recurring";
 
@@ -30,10 +32,15 @@ describe("addPeriod", () => {
 
   it("adds three months for QUARTERLY", () => {
     expect(addPeriod(d("2026-01-31T00:00:00.000Z"), "QUARTERLY")).toEqual(
-      // JS Date rolls Jan 31 + 3 months into May 1 (Apr has 30 days) — this
-      // is the accepted (and documented) behavior of UTC field math.
-      d("2026-05-01T00:00:00.000Z"),
+      d("2026-04-30T00:00:00.000Z"),
     );
+  });
+
+  it("lands on a short month's last day, then returns to the anchor day", () => {
+    const feb = addPeriod(d("2026-01-31"), "MONTHLY", 31);
+    expect(feb).toEqual(d("2026-02-28"));
+    expect(addPeriod(feb, "MONTHLY", 31)).toEqual(d("2026-03-31"));
+    expect(addPeriod(d("2027-02-28"), "YEARLY", 29)).toEqual(d("2028-02-29"));
   });
 
   it("adds a year for YEARLY", () => {
@@ -140,6 +147,56 @@ describe("computeDueOccurrences", () => {
     expect(result.nextRunAt).toEqual(d("2026-06-01"));
   });
 
+  it("resumes a month-end schedule from its anchor day", () => {
+    const result = computeDueOccurrences(
+      {
+        frequency: "MONTHLY",
+        nextRunAt: d("2026-02-28"),
+        endAt: null,
+        anchorDay: 31,
+      },
+      d("2026-04-30"),
+    );
+    expect(result.occurrences).toEqual([
+      d("2026-02-28"),
+      d("2026-03-31"),
+      d("2026-04-30"),
+    ]);
+    expect(result.nextRunAt).toEqual(d("2026-05-31"));
+  });
+
+  it("stops at the limit and leaves the rest due", () => {
+    const schedule = { frequency: "DAILY" as const, endAt: null };
+    const now = d("2026-01-05");
+    const first = computeDueOccurrences(
+      { ...schedule, nextRunAt: d("2026-01-01") },
+      now,
+      3,
+    );
+    expect(first.occurrences).toHaveLength(3);
+    expect(first.nextRunAt).toEqual(d("2026-01-04"));
+    const second = computeDueOccurrences(
+      { ...schedule, nextRunAt: first.nextRunAt! },
+      now,
+      3,
+    );
+    expect(second.occurrences).toEqual([d("2026-01-04"), d("2026-01-05")]);
+    expect(second.nextRunAt).toEqual(d("2026-01-06"));
+  });
+
+  it("ignores an anchor day the schedule has since moved off", () => {
+    const result = computeDueOccurrences(
+      {
+        frequency: "MONTHLY",
+        nextRunAt: d("2026-01-15"),
+        endAt: null,
+        anchorDay: 1,
+      },
+      d("2026-01-15"),
+    );
+    expect(result.nextRunAt).toEqual(d("2026-02-15"));
+  });
+
   it("handles DAILY catch-up across many missed days", () => {
     const result = computeDueOccurrences(
       { frequency: "DAILY", nextRunAt: d("2026-01-01"), endAt: null },
@@ -147,6 +204,15 @@ describe("computeDueOccurrences", () => {
     );
     expect(result.occurrences).toHaveLength(5);
     expect(result.nextRunAt).toEqual(d("2026-01-06"));
+  });
+});
+
+describe("startDateRefusal", () => {
+  it("allows a start up to one year back, whatever the time of day", () => {
+    const now = d("2026-06-15T18:00:00.000Z");
+    expect(startDateRefusal(d("2025-06-15"), now)).toBeNull();
+    expect(startDateRefusal(d("2027-01-01"), now)).toBeNull();
+    expect(startDateRefusal(d("2025-06-14"), now)).not.toBeNull();
   });
 });
 
@@ -290,6 +356,75 @@ describe("findBudgetForOccurrence", () => {
       expect(findBudgetForOccurrence(d("2026-07-10"), done, "trip")?.id).toBe(
         "monthly",
       );
+    });
+  });
+});
+
+describe("categorizeOccurrence", () => {
+  const category = (
+    id: string,
+    budgetId = "monthly",
+    deleted: Date | null = null,
+  ) => ({ id, budgetId, deleted });
+  const leg = (amount: number, legCategory: ReturnType<typeof category>) => ({
+    amount,
+    note: null,
+    category: legCategory,
+  });
+  const gone = category("gone", "monthly", d("2026-01-01"));
+  const elsewhere = category("elsewhere", "trip");
+
+  const purchase = { transactionType: "REGULAR" as const, amount: 100 };
+  const income = { transactionType: "INCOME" as const, amount: 100 };
+
+  it("keeps a purchase's category only while the budget can use it", () => {
+    const post = (own: ReturnType<typeof category>) =>
+      categorizeOccurrence(
+        { ...purchase, category: own, splits: [] },
+        "monthly",
+        false,
+      ).categoryId;
+    expect(post(category("rent"))).toBe("rent");
+    expect(post(gone)).toBeNull();
+    expect(post(elsewhere)).toBeNull();
+  });
+
+  it("posts a split purchase uncategorized when any category is unusable", () => {
+    const result = categorizeOccurrence(
+      {
+        ...purchase,
+        category: null,
+        splits: [leg(60, category("rent")), leg(40, gone)],
+      },
+      "monthly",
+      false,
+    );
+    expect(result).toEqual({ categoryId: null, splits: [] });
+  });
+
+  it("funds only an income's usable categories, and only on a debit card", () => {
+    const template = {
+      ...income,
+      category: null,
+      splits: [leg(30, category("rent")), leg(20, gone), leg(10, elsewhere)],
+    };
+    expect(categorizeOccurrence(template, "monthly", true)).toEqual({
+      categoryId: null,
+      splits: [{ categoryId: "rent", amount: 30, note: null }],
+    });
+    expect(categorizeOccurrence(template, "monthly", false).splits).toEqual([]);
+  });
+
+  it("turns an older income template's plain category into full funding", () => {
+    expect(
+      categorizeOccurrence(
+        { ...income, category: category("rent"), splits: [] },
+        "monthly",
+        true,
+      ),
+    ).toEqual({
+      categoryId: null,
+      splits: [{ categoryId: "rent", amount: 100, note: null }],
     });
   });
 });

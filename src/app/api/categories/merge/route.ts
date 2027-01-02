@@ -21,15 +21,18 @@ export const POST = withUser({
         throw new HttpError("Validation failed", 400, validationResult.error);
       }
 
-      return await prisma.$transaction(async (tx) => {
-        const category = await mergeCategories(
-          tx,
-          validationResult.data,
-          user.accountId,
-        );
+      return await prisma.$transaction(
+        async (tx) => {
+          const category = await mergeCategories(
+            tx,
+            validationResult.data,
+            user.accountId,
+          );
 
-        return NextResponse.json(category, { status: 200 });
-      });
+          return NextResponse.json(category, { status: 200 });
+        },
+        { timeout: 15_000 },
+      );
     },
   ),
 });

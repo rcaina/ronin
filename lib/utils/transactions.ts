@@ -317,3 +317,27 @@ export const matchesTransactionFilters = (
     transactionTypes.includes(transaction.transactionType)
   );
 };
+
+/** One leg per category: amounts of legs sharing one are added up and their notes joined. */
+export const combineSplits = <
+  T extends { categoryId: string; amount: number; note?: string | null },
+>(
+  splits: T[],
+): T[] => {
+  const byCategory = new Map<string, T>();
+  for (const split of splits) {
+    const existing = byCategory.get(split.categoryId);
+    byCategory.set(
+      split.categoryId,
+      existing
+        ? {
+            ...existing,
+            amount: existing.amount + split.amount,
+            note:
+              [existing.note, split.note].filter(Boolean).join("; ") || null,
+          }
+        : split,
+    );
+  }
+  return [...byCategory.values()];
+};
