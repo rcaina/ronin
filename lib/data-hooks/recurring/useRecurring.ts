@@ -4,6 +4,7 @@ import {
   createRecurringTransaction,
   deleteRecurringTransaction,
   getRecurringTransactions,
+  type runRecurringCatchUp,
   updateRecurringTransaction,
 } from "../services/recurring";
 import type {
@@ -37,6 +38,21 @@ const invalidateRecurringAndTransactions = (
   void queryClient.invalidateQueries({ queryKey: ["allTransactions"] });
   void queryClient.invalidateQueries({ queryKey: ["budget"] });
   void queryClient.invalidateQueries({ queryKey: ["budgets"] });
+};
+
+/** A run can change templates without posting, e.g. pause one past its end date. */
+export const invalidateAfterCatchUp = (
+  queryClient: ReturnType<typeof useQueryClient>,
+  { posted, summaries }: Awaited<ReturnType<typeof runRecurringCatchUp>>,
+) => {
+  if (posted > 0) {
+    invalidateRecurringAndTransactions(queryClient);
+    void queryClient.invalidateQueries({ queryKey: ["budgetCategories"] });
+    void queryClient.invalidateQueries({ queryKey: ["cards"] });
+    void queryClient.invalidateQueries({ queryKey: ["budgetCards"] });
+  } else if (summaries.length > 0) {
+    void queryClient.invalidateQueries({ queryKey: recurringTransactionsKey });
+  }
 };
 
 export const useCreateRecurringTransaction = () => {

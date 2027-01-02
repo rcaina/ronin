@@ -49,11 +49,7 @@ export async function combineTransactionSplits(
   }
 }
 
-/** Combines each recurring template's legs that share a category. */
-export async function combineRecurringSplits(
-  tx: PrismaClientTx,
-  ids: string[],
-) {
+async function combineRecurringSplits(tx: PrismaClientTx, ids: string[]) {
   if (ids.length === 0) return;
   const templates = await tx.recurringTransaction.findMany({
     where: { id: { in: ids } },

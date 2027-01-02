@@ -39,8 +39,6 @@ import {
   validateSplitCategoriesBelongToBudget,
 } from "./transactions";
 import { isDebitCard } from "../utils/cards";
-import { combineSplits } from "../utils/transactions";
-import { combineRecurringSplits } from "./splits";
 import {
   incomeCategoryAsSplits,
   planTransactionUpdate,
@@ -211,12 +209,9 @@ export const updateRecurringTransaction = async (
   data: UpdateRecurringTransactionSchema,
   user: User & { accountId: string },
 ) => {
-  let current = await getOwnedRecurringTransaction(tx, id, user);
-  // Older category merges left several legs on one category.
-  if (combineSplits(current.splits).length < current.splits.length) {
-    await combineRecurringSplits(tx, [id]);
-    current = await getOwnedRecurringTransaction(tx, id, user);
-  }
+  // Category merges take this lock too, so one can't rewrite the splits mid-edit.
+  await lockAccountCards(tx, user.accountId);
+  const current = await getOwnedRecurringTransaction(tx, id, user);
   // "No category" drops the template's splits along with its category.
   const clearsCategory = data.categoryId?.trim() === "";
   // A template has no budget of its own, so the budget rules never apply.
