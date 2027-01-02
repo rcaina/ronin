@@ -3,6 +3,8 @@ import type { PrismaClientTx } from "../prisma";
 import type { z } from "zod";
 import type { createCategorySchema } from "../api-schemas/categories";
 import { HttpError } from "../errors";
+import { lockAccountCards } from "./cards";
+import { repointSplits } from "./splits";
 import { roundToCents } from "../utils";
 import { mergeHiddenFrom, mergeMonthPlans } from "../utils/budget-month";
 import type {
@@ -136,6 +138,8 @@ export async function mergeCategories(
   { sourceIds, targetId }: MergeCategoriesRequest,
   accountId: string,
 ) {
+  // Transaction edits take this lock too, so none can land while split legs are combined.
+  await lockAccountCards(tx, accountId);
   const candidates = await tx.category.findMany({
     where: {
       id: { in: [targetId, ...sourceIds] },
@@ -204,9 +208,8 @@ export async function mergeCategories(
       data: { categoryId: survivor.id },
     };
     await tx.transaction.updateMany(repoint);
-    await tx.transactionSplit.updateMany(repoint);
     await tx.recurringTransaction.updateMany(repoint);
-    await tx.recurringTransactionSplit.updateMany(repoint);
+    await repointSplits(tx, duplicateIds, survivor.id);
 
     const monthPlans = mergeMonthPlans(copies);
     if (monthPlans.length > 0) {
@@ -256,9 +259,8 @@ export async function mergeCategories(
     data: { categoryId: targetId },
   };
   await tx.transaction.updateMany(repointSources);
-  await tx.transactionSplit.updateMany(repointSources);
   await tx.recurringTransaction.updateMany(repointSources);
-  await tx.recurringTransactionSplit.updateMany(repointSources);
+  await repointSplits(tx, sourceIds, targetId);
 
   await tx.category.updateMany({
     where: { id: { in: sourceIds } },

@@ -6,6 +6,7 @@ import {
   TransactionType,
 } from "@prisma/client";
 import {
+  splitsRefusal,
   type CreateTransactionSchema,
   type UpdateTransactionSchema,
   type CreateCardPaymentSchema,
@@ -16,8 +17,9 @@ import {
 import type { PrismaClientTx } from "../prisma";
 import { HttpError } from "../errors";
 import { lockAccountCards } from "./cards";
+import { combineTransactionSplits } from "./splits";
 import { toIsoDateString } from "../utils/csv";
-import { receivesCardPayment } from "../utils/transactions";
+import { combineSplits, receivesCardPayment } from "../utils/transactions";
 import { isDebitCard } from "../utils/cards";
 import {
   INCOME_NEEDS_DEBIT_CARD,
@@ -422,6 +424,8 @@ const insertTransaction = async (
   const hasSplits = !!splits && splits.length > 0;
 
   if (hasSplits) {
+    const refused = splitsRefusal(data.transactionType, splits, data.amount);
+    if (refused) throw new HttpError(refused.message, 400);
     await validateSplitCategoriesBelongToBudget(tx, data.budgetId, splits);
   } else if (nonEmpty(data.categoryId)) {
     await assertOwnedCategory(
@@ -499,17 +503,24 @@ export async function updateTransaction(
 ) {
   // Before the read: an unchanged cardId is written back without a check, so a fold in between would be undone.
   await lockAccountCards(tx, user.accountId);
-  const current = await tx.transaction.findFirst({
-    where: { id, accountId: user.accountId, deleted: null },
-    select: {
-      amount: true,
-      budgetId: true,
-      categoryId: true,
-      cardId: true,
-      transactionType: true,
-      splits: { select: { amount: true, categoryId: true } },
-    },
-  });
+  const readCurrent = () =>
+    tx.transaction.findFirst({
+      where: { id, accountId: user.accountId, deleted: null },
+      select: {
+        amount: true,
+        budgetId: true,
+        categoryId: true,
+        cardId: true,
+        transactionType: true,
+        splits: { select: { amount: true, categoryId: true } },
+      },
+    });
+  let current = await readCurrent();
+  // Older category merges left several legs on one category.
+  if (current && combineSplits(current.splits).length < current.splits.length) {
+    await combineTransactionSplits(tx, [id]);
+    current = await readCurrent();
+  }
   if (!current) {
     throw new HttpError(
       "Transaction does not exist or is not in user's account",

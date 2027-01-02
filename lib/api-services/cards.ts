@@ -271,10 +271,16 @@ export async function resolveBudgetCard(
   tx: PrismaClientTx,
   cardId: string,
   budgetId: string,
-): Promise<{ cardId: string | null; created: boolean }> {
+): Promise<{
+  cardId: string | null;
+  cardType: CardType | null;
+  created: boolean;
+}> {
   const card = await tx.card.findUniqueOrThrow({ where: { id: cardId } });
   if (card.budgetId === budgetId)
-    return { cardId: card.deleted ? null : cardId, created: false };
+    return card.deleted
+      ? { cardId: null, cardType: null, created: false }
+      : { cardId, cardType: card.cardType, created: false };
 
   const general =
     card.budgetId === null
@@ -296,16 +302,17 @@ export async function resolveBudgetCard(
   >`
     SELECT deleted, name, "lastFourDigits", "cardType", "spendingLimit", "userId"
     FROM card WHERE id = ${general.id} FOR SHARE`;
-  if (!locked || locked.deleted) return { cardId: null, created: false };
+  if (!locked || locked.deleted)
+    return { cardId: null, cardType: null, created: false };
 
   // Serializes concurrent posts so they can't each create a copy for this budget.
   await tx.$queryRaw`SELECT id FROM budgets WHERE id = ${budgetId} FOR NO KEY UPDATE`;
   const copy = await tx.card.findFirst({
     where: { budgetId, defaultCardId: general.id, deleted: null },
     orderBy: { createdAt: "asc" },
-    select: { id: true },
+    select: { id: true, cardType: true },
   });
-  if (copy) return { cardId: copy.id, created: false };
+  if (copy) return { cardId: copy.id, cardType: copy.cardType, created: false };
 
   const { id } = await tx.card.create({
     data: {
@@ -320,7 +327,7 @@ export async function resolveBudgetCard(
     },
     select: { id: true },
   });
-  return { cardId: id, created: true };
+  return { cardId: id, cardType: locked.cardType, created: true };
 }
 
 export async function createCard(

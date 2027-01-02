@@ -183,15 +183,18 @@ export default function HomePage() {
         categorySpendingMap.set(category.name, current + categorySpent);
       }
     });
-    const uncategorized = calculateUncategorizedSpentInWindow(
-      budget,
-      dateWindow,
-    );
-    if (uncategorized > 0) {
-      const current = categorySpendingMap.get(UNCATEGORIZED_LABEL) ?? 0;
-      categorySpendingMap.set(UNCATEGORIZED_LABEL, current + uncategorized);
-    }
   });
+  const uncategorized = roundToCents(
+    activeBudgets.reduce(
+      (sum, budget) =>
+        sum + calculateUncategorizedSpentInWindow(budget, dateWindow),
+      0,
+    ),
+  );
+  if (uncategorized > 0) {
+    const current = categorySpendingMap.get(UNCATEGORIZED_LABEL) ?? 0;
+    categorySpendingMap.set(UNCATEGORIZED_LABEL, current + uncategorized);
+  }
 
   const categorySpendingData = Array.from(categorySpendingMap.entries())
     .map(([name, value]) => ({

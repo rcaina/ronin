@@ -37,6 +37,9 @@ export const useRecurringCatchUp = () => {
           void queryClient.invalidateQueries({ queryKey: ["allTransactions"] });
           void queryClient.invalidateQueries({ queryKey: ["budget"] });
           void queryClient.invalidateQueries({ queryKey: ["budgets"] });
+          void queryClient.invalidateQueries({
+            queryKey: ["budgetCategories"],
+          });
         }
       })
       .catch((error: unknown) => {
